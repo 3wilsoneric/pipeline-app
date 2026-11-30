@@ -222,3 +222,14 @@ test('resident links return keys and provenance only, confirmed by default, with
   for(const bad of [{status:'maybe'},{residentKey:'R-100'},{referralId:0},{clientId:'a b'},{community:'Turlock'}])
     await assert.rejects(f.source.readAllyPipelineSource({view:'resident-links',...bad}));
 });
+
+
+test('decision filtering precedes directory pagination and exposes a stable nullable decision date',async()=>{
+ const f=fixture();f.workflow.referral.admissionDecision={outcome:'accepted',decidedAt:'2026-11-03T17:00:00Z'};
+ const page=await f.source.readAllyPipelineSource({view:'directory',workspaceStatus:'active',decisionOutcome:'accepted'});
+ const options=f.calls.find(([name])=>name==='listReferrals')[1];assert.equal(options.decisionOutcome,'accepted');
+ const r=page.data.records[0];assert.equal(r.decisionAt,'2026-11-03T17:00:00Z');assert(r.workspacePath.includes('referralId=42'));
+ delete f.workflow.referral.admissionDecision;const missing=(await f.source.readAllyPipelineSource({view:'directory'})).data.records[0];
+ assert.equal(missing.decisionAt,null);assert.deepEqual(Object.keys(clean(r)).sort(),Object.keys(clean(missing)).sort());
+ for(const decisionOutcome of ['pending','accepted OR true',true])await assert.rejects(f.source.readAllyPipelineSource({view:'directory',decisionOutcome}));
+});

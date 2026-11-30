@@ -19,7 +19,7 @@ import type { Referral } from "./referral-types";
 
 const views = {
   catalog: "Available source-owned reads. These operations cannot edit, sign, send or admit.",
-  directory: "Workspace search across all active, historical and archived referrals, excluding trash. Active is a workspace storage state, not awaiting admission. Admission definition: an admission is actualAdmissionDate only (ElderMark census match or explicit staff confirmation). assumedAdmissionDate is a due accepted plan and plannedAdmissionDate (legacy admissionDate) is a plan; neither is ever an admission. An assumed referral has admissionStatus 'Due — awaiting census confirmation' and confirmationBlocker {code,label}: the daily census check's first unmet rule (read-time, not persisted). placementCancelled excludes the move-in from all three. query searches the native directory; community, owner, month and workspaceStatus are optional filters. Follow next_cursor with the same filters and sourceRevision; one person may have several referral episodes.",
+  directory: "Workspace search across all active, historical and archived referrals, excluding trash. Active is a workspace storage state, not awaiting admission. Admission definition: an admission is actualAdmissionDate only (ElderMark census match or explicit staff confirmation). assumedAdmissionDate is a due accepted plan and plannedAdmissionDate (legacy admissionDate) is a plan; neither is ever an admission. An assumed referral has admissionStatus 'Due — awaiting census confirmation' and confirmationBlocker {code,label}: the daily census check's first unmet rule (read-time, not persisted). placementCancelled excludes the move-in from all three. For current accepted or declined cohorts, use workspaceStatus active and decisionOutcome accepted or declined; these filters apply before totals and pagination. decisionAt is the current recorded decision timestamp, not workspace age; null means unrecorded. workspacePath opens the existing referral. query searches the native directory; community, owner and month are optional filters. Follow next_cursor with the same filters and sourceRevision; one person may have several referral episodes.",
   workspace: "Current full workflow: referral, requirements, decisions, reviews, recommendation and linked assessment ID. Separate source reads are not an atomic historical snapshot.",
   "workspace-review": "Review one to six explicit referralIds together. Returns identity, full requirements, decision/recommendation/reviews, assessment state, referral note, assessment note fields and all persisted note blocks without duplicate checklist copies. Current records, not an atomic historical cohort. This does not read clinical answers, documents, communications or imported ALLO history; use those readers when relevant. Follow response-size paging before treating all requested records as inspected.",
   assessments: "Assessment records for one referral, including drafts and revisions. Follow next_cursor with sourceRevision. Use assessment to open a returned assessmentId with question definitions and answer provenance.",
@@ -37,7 +37,7 @@ const views = {
 } as const;
 type View = keyof typeof views;
 type Input = { view: View; referralId?: number; referralIds?: number[]; assessmentId?: string; query?: string; community?: string; owner?: string;
-  month?: string; workspaceStatus?: ReferralListOptions["workspaceStatus"]; cursor?: string; sourceRevision?: number;
+  month?: string; workspaceStatus?: ReferralListOptions["workspaceStatus"]; decisionOutcome?: ReferralListOptions["decisionOutcome"]; cursor?: string; sourceRevision?: number;
   documentId?: string; page?: number; documentHash?: string; fields?: string[];
   from?: string; through?: string; dateField?: "created_at" | "completed_at" | "scheduled_start_at"; referralRevision?: number;
   status?: "confirmed" | "candidate" | "rejected"; residentKey?: string; clientId?: string };
@@ -55,6 +55,7 @@ function admissionProjection(referral: Referral, now: Date, blockers: Blockers) 
     admissionStatus:assumed ? DUE_AWAITING_CENSUS_LABEL : null,
     confirmationBlocker:assumed ? blockers.get(referral.id) ?? admissionConfirmationBlocker("census_unavailable") : null,
     decisionOutcome:referral.admissionDecision?.outcome ?? null,
+    decisionAt:referral.admissionDecision?.decidedAt ?? null,
     placementCancelled:Boolean(referral.placementCancellation),
     placementCancelledAt:referral.placementCancellation?.cancelledAt ?? null};
 }
@@ -70,11 +71,12 @@ export function parseAllySourceInput(value: unknown): Input {
   if (typeof view !== "string" || !Object.hasOwn(views, view)) throw new AllySourceError("Choose a catalog view.");
   const allowed = view === "catalog" ? ["view"] : view === "resident-links" ? ["view", "status", "residentKey", "referralId", "clientId", "cursor"] : view === "workspace-review" ? ["view", "referralIds"] : view === "assessment-review"
     ? ["view", "fields", "query", "community", "owner", "from", "through", "dateField", "cursor", "sourceRevision", "referralRevision"] : view === "directory"
-    ? ["view", "query", "community", "owner", "month", "workspaceStatus", "cursor", "sourceRevision"]
+    ? ["view", "query", "community", "owner", "month", "workspaceStatus", "decisionOutcome", "cursor", "sourceRevision"]
     : view === "assessment" ? ["view", "referralId", "assessmentId"]
     : view === "document" ? ["view", "referralId", "documentId", "page", "documentHash"]
     : ["view", "referralId", ...(["files", "assessments", "communications"].includes(view) ? ["cursor"] : []), ...(view === "assessments" ? ["sourceRevision"] : [])];
   if (Object.keys(input).some(key => !allowed.includes(key))) throw new AllySourceError("Unsupported source parameter.");
+  if (input.decisionOutcome !== undefined && !["accepted", "declined"].includes(String(input.decisionOutcome))) throw new AllySourceError("Choose an accepted or declined decision.");
   if (view === "resident-links") {
     if (input.status !== undefined && !["confirmed", "candidate", "rejected"].includes(String(input.status))) throw new AllySourceError("Choose a link status: confirmed, candidate or rejected.");
     if (input.residentKey !== undefined && (typeof input.residentKey !== "string" || !/^\d{1,6}:[A-Za-z0-9_-]{1,40}$/.test(input.residentKey))) throw new AllySourceError("residentKey is <facility>:<resident number>.");
@@ -128,7 +130,7 @@ export async function readAllyPipelineSource(value: unknown) {
       assessmentQuestions: assessmentContextDefinitions().fields.map(field => ({key:field.key, label:field.label, section:field.section})),
       limits: { workspaceReviewBatch:6, assessmentReviewPage:20, directoryPage: 20, assessmentsPage: 20, filesPage: 20, activityEvents: 100 },
       gaps: ["original-document-bytes-not-returned", "complete-activity-history", "legacy-outlook-link-communications", "deleted-workspaces"],
-      parameters: { residentLinks:["status","residentKey","referralId","clientId","cursor"], workspaceReview:["referralIds"], directory: ["query", "community", "owner", "month", "workspaceStatus", "cursor", "sourceRevision"],
+      parameters: { residentLinks:["status","residentKey","referralId","clientId","cursor"], workspaceReview:["referralIds"], directory: ["query", "community", "owner", "month", "workspaceStatus", "decisionOutcome", "cursor", "sourceRevision"],
         perReferral: "referralId required; assessment also requires assessmentId; files and assessments accept cursor" } };
   } else if (input.view === "workspace-review") {
     const records = [];
@@ -196,14 +198,15 @@ export async function readAllyPipelineSource(value: unknown) {
     const before = await getReferralStoreRevision();
     if (input.sourceRevision !== undefined && input.sourceRevision !== before) throw new AllySourceError("Workspace directory changed. Restart from its first page.", 409);
     const page = await listReferrals({ scope: "team", query: input.query, community: input.community, owner: input.owner,
-      month: input.month, workspaceStatus: input.workspaceStatus ?? "all", cursor: input.cursor, limit: 20, sort: "created_asc", includeTotal: true });
+      month: input.month, workspaceStatus: input.workspaceStatus ?? "all", decisionOutcome: input.decisionOutcome, cursor: input.cursor, limit: 20, sort: "created_asc", includeTotal: true });
     if (before !== page.revision || before !== await getReferralStoreRevision()) throw new AllySourceError("Workspace directory changed during this read. Retry it.", 409);
     const blockers = await blockersFor(page.referrals);
     data = { sourceRevision: page.revision, total: page.total, next_cursor: page.next_cursor ?? null,
-      records: page.referrals.map(r => ({ referralId: r.id, clientId: r.clientId, name: r.name, community: r.community,
-        owner: r.owner, stage: r.stage, workflowStatus: r.workflowStatus, workspaceStatus: r.workspaceStatus,
-        workspaceOrigin: r.workspaceOrigin, received: r.date, createdAt: r.createdAt, updatedAt: r.updatedAt,
-        county: r.county, referralSource: r.source, ...admissionProjection(r,readAt,blockers), admissionDate: r.admissionDate })) };
+      records: page.referrals.map(r => ({ referralId: r.id, clientId: r.clientId ?? null, name: r.name ?? null, community: r.community ?? null,
+        owner: r.owner ?? null, stage: r.stage ?? null, workflowStatus: r.workflowStatus ?? null, workspaceStatus: r.workspaceStatus ?? null,
+        workspaceOrigin: r.workspaceOrigin ?? null, received: r.date ?? null, createdAt: r.createdAt ?? null, updatedAt: r.updatedAt ?? null,
+        county: r.county ?? null, referralSource: r.source ?? null, ...admissionProjection(r,readAt,blockers), admissionDate: r.admissionDate ?? null,
+        workspacePath: `/?view=referrals&screen=packet&referralId=${r.id}&workspaceStage=chart` })) };
     complete = !page.next_cursor;
   } else {
     const referral = await getReferral(input.referralId!);
