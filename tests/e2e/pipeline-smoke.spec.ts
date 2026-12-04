@@ -2282,8 +2282,8 @@ test.describe("Referral home and packet canvas", () => {
     for (const item of assessmentInterviewSections) await expect(section.locator('option[value="' + item.key + '"]')).toHaveCount(1);
     await section.selectOption("prior_history");
     await page.locator("#assessment-prior_placements").fill("Client reports one prior placement; dates and discharge reason are not yet verified.");
-    await assessmentInterview.getByText("Language Lab", { exact: true }).first().click();
-    for (const text of ["Use this order", "Include", "Example format"]) await expect(assessmentInterview.getByText(text, { exact: true }).first()).toBeVisible();
+    await expect(assessmentInterview.getByText("Language Lab", { exact: true })).toHaveCount(0);
+    await expect(page.locator("#assessment-prior_placements")).toHaveValue("Client reports one prior placement; dates and discharge reason are not yet verified.");
     await section.selectOption("functional_adl");
     const languageBarrier = page.getByRole("group", { name: "Language barrier", exact: true });
     await languageBarrier.getByRole("button", { name: "Yes", exact: true }).click();

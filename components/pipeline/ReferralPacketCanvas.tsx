@@ -51,7 +51,7 @@ import ReferralWorkflowPanel from "@/components/pipeline/ReferralWorkflowPanel";
 import { usePipelineShell } from "@/components/pipeline/pipeline-shell-context";
 import TransferredWorkspaceChart from "@/components/pipeline/TransferredWorkspaceChart";
 import StartReferralFromChart from "@/components/pipeline/StartReferralFromChart";
-import { ClientChartFrame, ClientChartHeader, ChartBand } from "@/components/pipeline/ClientMedicalChart";
+import { ClientChartFrame, ChartBand } from "@/components/pipeline/ClientMedicalChart";
 import folderStyles from "./ClientFolder.module.css";
 import { usePhoneAssessment } from "./use-phone-layout";
 import { ClientNotesButton } from "@/components/pipeline/ClientNotes";
@@ -3150,12 +3150,10 @@ export default function ReferralPacketCanvas({
             </aside>
             <div className={intakeFormStyles.intakePaper}>
             <ClientChartFrame label="Referral intake chart">
-              <ClientChartHeader title={<><PipelineIllustration kind="intake" size={36} /><span>{loadedReferral ? "Referral details" : "Referral intake"}</span></>}>
-                <section aria-label="Intake completion" className={intakeFormStyles.progress}>
-                  <div><span>Intake details</span><strong>{fieldCount} of {visibleChartFieldKeys.length} recorded</strong></div>
-                  <progress aria-label="Intake details recorded" max={visibleChartFieldKeys.length} value={fieldCount} aria-valuetext={`${fieldCount} of ${visibleChartFieldKeys.length} intake details recorded`} />
-                </section>
-              </ClientChartHeader>
+              <section aria-label="Intake completion" className={intakeFormStyles.progress}>
+                <div><strong>{fieldCount} of {visibleChartFieldKeys.length} details recorded</strong></div>
+                <progress aria-label="Intake details recorded" max={visibleChartFieldKeys.length} value={fieldCount} aria-valuetext={`${fieldCount} of ${visibleChartFieldKeys.length} intake details recorded`} />
+              </section>
               <div className="min-w-0" onFocusCapture={focusIntakeCell} onBlur={blurIntakeCell}>
                 <ChartSection title="Identity" complete={countCompleteFields(fields, ["name", "dob", "gender", "ssn"])} total={4}>
                   <div className="grid gap-px bg-[#bfcac5] sm:grid-cols-2 xl:grid-cols-5">
@@ -3803,8 +3801,6 @@ function WorkspaceAssignedWorkControl({ referral, available, onOpen, disabled }:
 
 export function ChartSection({
   title,
-  complete,
-  total,
   children,
 }: {
   title: string;
@@ -3814,7 +3810,7 @@ export function ChartSection({
 }) {
   return (
     <section data-guide-target={chartGuideTarget(title)} aria-label={`${title} chart section`}>
-      <ChartBand title={title} detail={`${complete} / ${total}`}>{children}</ChartBand>
+      <ChartBand title={title}>{children}</ChartBand>
     </section>
   );
 }

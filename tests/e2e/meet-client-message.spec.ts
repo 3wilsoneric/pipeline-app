@@ -53,7 +53,7 @@ for (const width of [1440, 834, 390]) test(`large section editor saves wording a
   await editor.getByRole("button", { name: "Add a note", exact: true }).click();
   await expect(editor.getByRole("textbox", { name: "Edit Message", exact: true })).toBeFocused();
   await editor.getByRole("textbox", { name: "Edit Message", exact: true }).fill("Synthetic note for this client only.");
-  await expect(editor.getByRole("status").filter({ hasText: "Your layout is saved" })).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get("/api/me/meet-client-layout")).json()).layout.sectionFormats.bio).toBe("bullets");
   await editor.getByRole("button", { name: "Preview email", exact: true }).click();
   const preview = editor.frameLocator('iframe[title="Edited Meet the Client email preview"]');
   await expect(preview.locator("body")).toContainText("Synthetic personal wording <script>text only</script>");
@@ -130,7 +130,7 @@ test("draft and layout failures retain edits; lost layout acknowledgments recove
   await expect(editor.getByRole("alert")).toContainText("Synthetic lost layout response");
   await page.unroute("**/api/me/meet-client-layout");
   await editor.getByRole("button", { name: "Retry layout save", exact: true }).click();
-  await expect(editor.getByRole("status").filter({ hasText: "Your layout is saved" })).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get("/api/me/meet-client-layout")).json()).layout.sectionFormats.bio).toBe("paragraphs");
   const latest = await (await page.request.get("/api/me/meet-client-layout")).json();
   const newer = { ...latest.layout, sectionFormats: { bio: "bullets" } };
   expect((await page.request.put("/api/me/meet-client-layout", { data: { layout: newer, if_match: latest.version } })).status()).toBe(200);
@@ -313,13 +313,11 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) test(`editor m
   await editor.getByRole("button", { name: "Preview email", exact: true }).click();
   const letter = editor.locator("iframe").locator("..");
   await expect(letter.locator("dd")).toHaveText("[DEMO] Arrival details for the care team");
-  const files = letter.locator("details");
-  await expect(files.locator("summary")).toContainText("1 attachment");
-  await files.locator("summary").click();
+  const files = letter.getByRole("region", { name: "Selected attachments", exact: true });
+  await expect(files.getByRole("heading")).toHaveText("1 attachment");
   await expect(files.getByRole("listitem")).toHaveText("Client data sheet.pdf");
-  await page.keyboard.press("Escape");
-  await expect(files).not.toHaveAttribute("open", "");
-  await expect(files.locator("summary")).toBeFocused();
+  await expect(files.getByRole("listitem")).toBeVisible();
+  await expect(files.locator("summary")).toHaveCount(0);
   await expect(editor).toBeVisible();
   await expect(letter).toHaveCSS("opacity", "1");
   await expect(editor.frameLocator("iframe").locator("body")).toContainText("Keep this client wording through section moves and preview.");

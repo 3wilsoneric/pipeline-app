@@ -524,6 +524,92 @@ for (const width of [1440, 390]) test(`handoff uploads keep selections and recov
   await page.screenshot({ path: info.outputPath(`handoff-files-${width}.png`) });
 });
 
+for (const width of [1440, 834, 390]) test(`titled Other upload persists into the final handoff email preview without sending at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  const { referral } = await referralWithAssessment(page);
+  const originalName = "scanner-other-001.txt";
+  const title = "Additional admission information";
+  const savedName = `${title}.txt`;
+  const content = "Synthetic attachment for an isolated preview-only check. No client information.";
+  let sendRequests = 0;
+  await page.route(/\/(?:meet-client-email|communications\/[^/]+\/send)(?:\?|$)/, async route => {
+    if (route.request().method() === "POST") {
+      sendRequests++;
+      return route.abort("blockedbyclient");
+    }
+    await route.continue();
+  });
+  await page.goto(`/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`);
+  const review = await openFiles(page);
+  const uploader = review.getByRole("region", { name: "Add handoff files", exact: true });
+  const attachments = review.getByRole("region", { name: "Referral packet attachments", exact: true });
+  await expect(uploader.getByRole("button", { name: "Add files", exact: true })).toBeInViewport();
+  expect(await attachments.evaluate(element => Boolean(element.closest("details")))).toBe(false);
+  expect((await attachments.boundingBox())!.y).toBeLessThan((await review.getByRole("button", { name: "Edit message", exact: true }).boundingBox())!.y);
+  const picker = page.waitForEvent("filechooser");
+  await uploader.getByRole("button", { name: "Add files", exact: true }).click();
+  await (await picker).setFiles({ name: originalName, mimeType: "text/plain", buffer: Buffer.from(content) });
+  const labels = page.getByRole("dialog", { name: "Label your files", exact: true });
+  await labels.getByRole("combobox", { name: `Document type for ${originalName}`, exact: true }).selectOption({ label: "Other document" });
+  await labels.getByRole("textbox", { name: `Title for ${originalName}`, exact: true }).fill(title);
+  await labels.getByRole("button", { name: "Add files", exact: true }).click();
+  await expect(labels).toBeHidden();
+  const selected = review.getByRole("checkbox", { name: `Include ${savedName}`, exact: true });
+  await expect(selected).toBeChecked();
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toHaveCount(0);
+  const files = (await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files;
+  expect(files).toHaveLength(1);
+  const saved = files[0];
+  expect(saved).toMatchObject({ name: savedName, category: "Other" });
+  expect((await (await page.request.get(`/api/files/${saved.id}`)).json()).file.original_file_name).toBe(originalName);
+  expect(await (await page.request.get(saved.downloadUrl)).text()).toBe(content);
+  const fileLabel = selected.locator("..");
+  expect((await fileLabel.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await fileLabel.getByText(savedName, { exact: true }).click();
+  await expect(selected).not.toBeChecked();
+  await selected.check();
+  await expect.poll(async () => (await (await page.request.get(`/api/referrals/${referral.id}/handoff-recipients`)).json()).draft?.review?.selectedFiles?.ids).toContain(saved.id);
+
+  // The local upload adapter has no PostgreSQL asset metadata. Verify the real
+  // stored name, category and bytes above, then supply only this file's readiness
+  // for the isolated UI preview. This does not test production delivery readiness.
+  await page.route(`**/api/referrals/${referral.id}/admission-summary`, async route => {
+    const response = await route.fetch(); const payload = await response.json();
+    const attachment = payload.email.admission_packet.files.find((file: { document_id: string }) => file.document_id === saved.id);
+    expect(attachment).toMatchObject({ name: savedName, category: "Other" });
+    attachment.ready = true;
+    await route.fulfill({ response, json: payload });
+  });
+  await page.reload();
+  await openFiles(page);
+  await expect(selected).toBeChecked();
+  await review.getByRole("button", { name: "Edit message", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit Meet the Client", exact: true });
+  await editor.getByRole("button", { name: "Preview email", exact: true }).click();
+  const editorFiles = editor.getByRole("region", { name: "Selected attachments", exact: true });
+  await expect(editorFiles.getByRole("listitem").filter({ hasText: savedName })).toBeVisible();
+  await expect(editorFiles.locator("summary")).toHaveCount(0);
+  expect(await editor.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await editor.screenshot({ path: info.outputPath(`other-attachments-preview-${width}.png`) });
+  await editor.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await attachments.scrollIntoViewIfNeeded();
+  expect(await checkA11y(page, '[aria-label="Review client handoff"]')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`handoff-attachments-${width}.png`) });
+  await addRecipient(page, "preview-only@example.invalid");
+  const preview = await confirmRecipients(page);
+  const body = page.frameLocator('iframe[title="Meet the Client email preview"]').locator("body");
+  await expect(body).toContainText(savedName);
+  await expect(body).toContainText("Client data sheet.pdf");
+  await expect(body).not.toContainText(originalName);
+  await expect(body).toContainText("Not production yet — no email will be sent.");
+  const attachmentName = body.getByText(savedName, { exact: true });
+  await attachmentName.scrollIntoViewIfNeeded();
+  await expect(attachmentName).toBeVisible();
+  expect(sendRequests).toBe(0);
+  await preview.screenshot({ path: info.outputPath("titled-other-final-preview.png"), animations: "disabled" });
+});
+
 test("another handoff keeps its review open and recovers a failed file-list refresh", async ({ page }) => {
   const { referral } = await referralWithAssessment(page);
   let rejectSummary = false;

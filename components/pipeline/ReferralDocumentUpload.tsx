@@ -84,8 +84,8 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
     {!readOnly ? <>
       <button ref={trigger} type="button" data-guide-target="initial-packet-upload" disabled={uploadOnly && uploading} className={uploadOnly ? styles.addFiles : styles.dropzone} onClick={() => input.current?.click()}>
         {uploadOnly ? <><FileUp size={18} aria-hidden="true" />{dragging ? "Drop files" : "Add files"}</> : <><span className={styles.uploadIcon}><FileUp size={24} aria-hidden="true" /></span>
-        <span><strong>{dragging ? "Release to label your files" : "Drop files or choose files"}</strong><span>Label before adding. Up to 100 MB per file.</span></span>
-        <span className={styles.browse}>Choose files</span></>}
+        <span><strong>{dragging ? "Release to label your files" : "Drop files or choose files"}</strong></span>
+</>}
       </button>
       <input ref={input} type="file" multiple data-testid="referral-documents-input" aria-label="Choose referral documents" className="sr-only" tabIndex={-1} disabled={readOnly} onChange={(event) => { choose(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
       <input ref={updateInput} type="file" aria-label="Choose updated document" className="sr-only" tabIndex={-1} disabled={readOnly || uploading} onChange={(event) => { choose(Array.from(event.target.files ?? []), updateTarget.current); updateTarget.current = null; event.target.value = ""; }} />
@@ -122,7 +122,6 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const descriptionId = useId();
   const [previewFile, setPreviewFile] = useState<File | null>(selection[0]?.file ?? null);
   const canAdd = documentSelectionReady(selection, readOnly);
   useEffect(() => {
@@ -135,8 +134,8 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
     // Validation can resize a row while its title is focused on a small screen.
     dialog.current?.querySelector<HTMLInputElement>("input:focus")?.scrollIntoView({ block: "nearest" });
   }, [selection]);
-  return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={(event) => { event.stopPropagation(); onClose(); }}>
-      <header><div><h2 id={titleId}>Label your files</h2><p id={descriptionId}>Check each document type. Nothing is uploaded until you add it.</p></div><button type="button" aria-label="Cancel file upload" onClick={() => onClose()}><X size={21} /></button></header>
+  return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} onCancel={(event) => { event.stopPropagation(); onClose(); }}>
+      <header><div><h2 id={titleId}>Label your files</h2></div><button type="button" aria-label="Cancel file upload" onClick={() => onClose()}><X size={21} /></button></header>
       <div className={styles.rows}>
         {selection.map(({ file, category, title = "", previousName }, index) => <div key={index} className={styles.row}>
           <FileText className={styles.fileIcon} size={22} aria-hidden="true" />
@@ -156,7 +155,6 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
           </div>
         </div>)}
       </div>
-      <p className={styles.notice}>Labels organize the chart. They do not verify signatures or approve a document. Original filenames are kept.</p>
       <footer><span>{selection.length} {selection.length === 1 ? "file" : "files"}</span><button type="button" onClick={() => onClose()}>Cancel</button><button type="button" className={styles.add} disabled={!canAdd} onClick={onCommit}>Add files</button></footer>
     </dialog>, document.body);
 }

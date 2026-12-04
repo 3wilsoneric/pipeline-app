@@ -674,3 +674,7 @@
   .appointmentSummary { flex: 1 1 auto; }
   .appointmentSummary strong { overflow-wrap: anywhere; }
 }
+
+/* Keep scroll/focus anchors; the section picker owns the visible title. */
+.sectionAnchor { position: relative; height: 1px; margin: 0; padding: 0; border: 0; scroll-margin-top: 0; }
+.sectionAnchor:not(:first-child) { margin-top: 24px; }

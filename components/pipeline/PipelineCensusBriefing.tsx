@@ -74,7 +74,7 @@ export default function PipelineCensusBriefing() {
       <footer data-guide-target="operations-briefing-source" className={styles.source}>
         <span>{admissions ? `Updated ${formatTimestamp(admissions.generated_at)}` : ""}</span>
         <details><summary>Sources &amp; counting</summary>
-          <p>Pipeline records · Pacific weeks. Assessments count the first interview finish or chart confirmation per native workspace. Acceptances use current decision dates. Admissions count only arrivals confirmed by the ElderMark census or recorded by staff. Planned admissions whose date has passed are shown as due and awaiting census confirmation, with the reason, and are not counted as admissions.</p>
+          <p>Pipeline records · Pacific weeks. Assessments count the first interview finish or chart confirmation per native workspace. Acceptances use current decision dates. Admissions count only arrivals confirmed by the census or recorded by staff. Planned admissions whose date has passed are shown as due and awaiting census confirmation, with the reason, and are not counted as admissions.</p>
           {census ? <><p>Alamo Platform census: {formatDate(census.data_as_of)}. Weekly movement includes all community residents. Census bars use operating capacity, not licensed maximums.</p>
             <ul>{census.communities.map(community => <li key={community.community_id}>{community.community_name}: {community.operating_capacity ?? "unknown"} operating / {community.licensed_capacity ?? "unknown"} licensed beds{community.capacity_as_of ? ` · effective ${formatDate(community.capacity_as_of)}` : ""}.</li>)}</ul></> : null}
         </details>

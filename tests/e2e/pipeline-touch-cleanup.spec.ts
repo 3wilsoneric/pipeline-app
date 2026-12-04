@@ -1,0 +1,51 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "@playwright/test";
+import { openAssessmentFixture } from "./support/assessment-fixture";
+
+test.use({ hasTouch: true });
+for (const width of [1440, 834, 390]) test(`touch cleanup preserves intake and assessment at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/?view=referrals&screen=packet&draftId=${randomUUID()}`);
+  await expect(page.getByTestId("packet-workspace")).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByRole("progressbar", { name: "Intake details recorded", exact: true })).toBeVisible();
+  await expect(page.getByText("Referral intake", { exact: true })).toHaveCount(0);
+  const intakeName = page.locator('[data-workspace-field="name"] input');
+  await intakeName.tap();
+  await intakeName.fill("Synthetic Touch Review");
+  await expect(intakeName).toHaveValue("Synthetic Touch Review");
+  expect((await intakeName.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await page.screenshot({ path: info.outputPath(`intake-${width}.png`) });
+
+  const { read } = await openAssessmentFixture(page, { mode: "prepare", section: "diagnosis_clinical" });
+  const assessment = page.locator("[data-assessment-view]");
+  await expect(assessment).toBeVisible();
+  await expect(page.getByText("Language Lab", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-guide-target="assessment-answer-help"]')).toHaveCount(0);
+  await expect(assessment.getByText("Entered in Pipeline", { exact: true })).toHaveCount(0);
+  const title = assessment.getByRole("heading", { name: "Clinical history & presentation", exact: true });
+  await expect(title).toBeAttached();
+  expect((await title.boundingBox())!.height).toBeLessThanOrEqual(1);
+  const answer = page.locator("#assessment-secondary_diagnoses");
+  await answer.tap();
+  await answer.fill("Synthetic answer retained through touch cleanup");
+  await answer.blur();
+  await expect.poll(async () => (await read()).secondary_diagnoses).toEqual(["Synthetic answer retained through touch cleanup"]);
+  await page.reload();
+  await expect(answer).toHaveValue("Synthetic answer retained through touch cleanup");
+  await answer.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath(`preparation-${width}.png`) });
+
+  const { read: readInterview } = await openAssessmentFixture(page, { mode: "interview", section: "functional_adl" });
+  await expect(page.getByText("Language Lab", { exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-guide-target="assessment-answer-help"]')).toHaveCount(0);
+  const response = page.getByRole("textbox", { name: "Bathing assistance needed", exact: false });
+  await expect(response).toBeVisible();
+  await response.tap();
+  await response.fill("Synthetic help with shower setup");
+  await response.blur();
+  await expect.poll(async () => (await readInterview()).bathing_assistance_details).toBe("Synthetic help with shower setup");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath(`interview-${width}.png`) });
+});

@@ -869,3 +869,22 @@ available in Community files, with unsafe or unavailable contents visibly blocke
 
 Titles are chosen before upload. Existing file renaming is outside this change;
 add it only if users need to retitle documents already stored.
+
+### Visible working controls and touch cleanup (owner, 2026-12-04)
+
+Apply the approved client-workflow audit on desktop, tablet and phone. Handoff
+orders recipients and date, permanently open Attachments, then the message.
+The whole file label selects it; a separate Open action previews/downloads it.
+Preserve grouped LIC selection, mandatory data sheet, saved exclusions, uploads,
+readiness checks, recipient consent and the exact final send snapshot.
+Both editor preview and final send preview keep selected filenames visible.
+The editor preview remains a writing tool; the final preview remains the send
+boundary, so this presentation pass does not change the workflow.
+
+Remove Language Lab controls from preparation and interview, duplicate visible
+assessment section headings, routine manual-answer provenance text, repeated
+intake titles/counts and explanatory upload/editor boilerplate. Keep accessible
+section anchors, clinical question help, source-document provenance, errors,
+recovery, conditional fields and all answer/saving semantics. Use existing
+48/56px control tokens and readable filename wrapping. No database, delivery,
+authorization or assessment-rule changes.

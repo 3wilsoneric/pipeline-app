@@ -3,7 +3,7 @@
 import { getPlannedAdmissionDate, plannedAdmissionDateError } from "@/lib/pipeline/admission-lifecycle";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import HandoffDraftStatus, { HandoffDraftError } from "./HandoffDraftStatus";
-import { ArrowRight, Check, FileText, LoaderCircle, Paperclip, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Check, Eye, FileText, LoaderCircle, Paperclip, RefreshCw, X } from "lucide-react";
 
 import type {
   AssessmentSummaryItem,
@@ -730,27 +730,25 @@ function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFil
         <div className={`${styles.reviewContent} ${styles.handoffDate}`}>
           <label className={styles.admissionDateField}>Planned admit date
             <input type="date" value={admissionDate} readOnly={!payload.email.can_edit_recipients} disabled={savingDate || admissionDateConflict || !handoffDraftReady(draft)}
-              onChange={(event) => onAdmissionDateChange(event.target.value)} aria-describedby="handoff-admit-date-help" />
+              onChange={(event) => onAdmissionDateChange(event.target.value)} />
           </label>
-          <p id="handoff-admit-date-help" className={styles.sourceNote}>Required before sending.</p>
+
           {admissionDateError ? <p role="alert" className={styles.notice}>{admissionDateError}</p> : null}
           {admissionDateConflict ? <button type="button" className={styles.textButton} onClick={onReloadDate}>Reload saved date</button> : null}
         </div>
       </div>
       <div className={styles.handoffWorkspace}>
+        <AdmissionPacketReview email={payload.email} referral={payload.referral} selectedFileIds={selectedFileIds} onSelectedFileIdsChange={onSelectedFileIdsChange} onOpenFiles={onOpenFiles} editable={handoffDraftReady(draft) && !filesPending} fileUpload={fileUpload} fileRefresh={fileRefresh} />
         <div className={styles.handoffDocument}>
           <MeetClientMessageEditor workspace summary={payload.report ? { ...payload.report.meetClient, admissionDate } : undefined}
             preview={payload.email.preview} preparedBy={payload.email.prepared_by ?? ""}
             attachments={selectedPacketFiles(payload.email, selectedFileIds).map((file) => file.name)}
             draft={draft} admissionDate={admissionDate} disabled={!payload.email.can_edit_recipients || savingDate} demo={payload.email.example_only} />
         </div>
-        <aside className={styles.handoffTools}>
-          <AdmissionPacketReview email={payload.email} referral={payload.referral} selectedFileIds={selectedFileIds} onSelectedFileIdsChange={onSelectedFileIdsChange} onOpenFiles={onOpenFiles} editable={handoffDraftReady(draft) && !filesPending} fileUpload={fileUpload} fileRefresh={fileRefresh} />
-          <details className={styles.reviewDisclosure}>
-            <summary>Client summary <span>View the signed assessment details</span></summary>
-            <HandoffSummaryReview report={payload.report} onOpenAssessment={onOpenAssessment} />
-          </details>
-        </aside>
+        <details className={styles.reviewDisclosure}>
+          <summary>Assessment details</summary>
+          <HandoffSummaryReview report={payload.report} onOpenAssessment={onOpenAssessment} />
+        </details>
       </div>
     </div>
     <footer className={`${styles.toolbar} ${styles.reviewToolbar}`}>
@@ -758,7 +756,7 @@ function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFil
         <label className={styles.confirmation}>
           <input type="checkbox" checked={confirmed} onChange={(event) => onConfirmed(event.target.checked)} disabled={!draft?.fields.to.length || !handoffDraftReady(draft)}
             aria-label="I verified that each recipient is authorized to receive this summary and the packet files." />
-          <span><strong>These recipients are authorized</strong><span>I checked every address. Each person may receive this client’s summary and files.</span></span>
+          <span>These recipients may receive this client’s information.</span>
         </label>
       <button ref={previewButtonRef} type="button" className={styles.sendButton} disabled={filesPending || !recipientCheckReady || Boolean(packetSelectionIssue(payload.email, selectedFileIds)) || savingDate || admissionDateConflict || Boolean(admissionDate && plannedAdmissionDateError(admissionDate))} onClick={onContinue}>
         {savingDate ? "Saving planned date…" : "Preview email"}<ArrowRight size={18} aria-hidden="true" />
@@ -798,8 +796,7 @@ function AdmissionPacketReview({ email, referral, selectedFileIds, onSelectedFil
   const bytes = selected.reduce((total, file) => total + file.byte_size, 0);
   const issue = packetSelectionIssue(email, selectedFileIds);
   return <section data-guide-target="packet-attachments" className={`${styles.attachments} ${styles.packetReview}`} aria-label="Referral packet attachments">
-    <div className={styles.attachmentHeading}><h3>Community files</h3><span><Paperclip size={15} aria-hidden="true" />{selected.length} selected · {formatBytes(bytes)}</span></div>
-    {fileUpload}
+    <div className={styles.attachmentHeader}><div className={styles.attachmentHeading}><h3><Paperclip size={23} aria-hidden="true" />Attachments</h3><span>{selected.length} selected · {formatBytes(bytes)}</span></div>{fileUpload}</div>
     {fileRefresh}
     <ul className={styles.attachmentList}>{rows.map((file) => {
       const groupedLicForms = isLicForm(file);
@@ -815,15 +812,17 @@ function AdmissionPacketReview({ email, referral, selectedFileIds, onSelectedFil
               for (const item of rowFiles) { if (event.target.checked) next.add(item.document_id); else next.delete(item.document_id); }
               onSelectedFileIdsChange(files.filter((item) => next.has(item.document_id)).map((item) => item.document_id));
             }} />
+          <FileText size={26} aria-hidden="true" />
+          <span className={styles.packetTitle}><strong>{groupedLicForms ? "LIC 601, LIC 602, LIC 603" : file.name}</strong>
+            <small>{groupedLicForms ? `${licForms.length} files · selected together` : file.generated ? "Always included" : file.category}</small>
+            {!groupedLicForms && !file.ready ? <small>Safety review needed before live delivery</small> : null}
+            {file.category === "Medication list" && selectedCount > 0 ? <small>Use a current, signed list.</small> : null}
+          </span>
           </label>
-          {groupedLicForms ? <div className={styles.packetGroup}><strong>LIC 601, LIC 602, LIC 603</strong><small>{licForms.length} {licForms.length === 1 ? "file" : "files"} available · selected together</small>
-            <ul>{licForms.map((item) => <li key={item.document_id}>
-              <a className="block break-all text-[var(--color-link)] underline" href={toPipelinePath(`/api/files/${encodeURIComponent(item.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.name}`}>{item.name}</a>
-              {!item.ready ? <small className="block">Safety review needed before live delivery</small> : null}
-            </li>)}</ul>
-          </div> : <a className={styles.attachment} href={toPipelinePath(file.generated ? `/api/referrals/${referral.id}/admission-summary?download=chart` : `/api/files/${encodeURIComponent(file.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${file.name}`}>
-            <FileText size={23} aria-hidden="true" /><span><strong>{file.name}</strong><small>{file.generated ? "Client data sheet · always included" : file.ready ? `${file.category} · ${formatBytes(file.byte_size)}` : "Safety review needed before live delivery"}</small>{file.category === "Medication list" && selectedCount > 0 ? <small>Use a current, signed list.</small> : null}</span>
-          </a>}
+          {groupedLicForms ? <ul className={styles.packetGroup}>{licForms.map(item => <li key={item.document_id}>
+            <a href={toPipelinePath(`/api/files/${encodeURIComponent(item.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.name}`}><Eye size={20} aria-hidden="true" />{item.name}</a>
+            {!item.ready ? <small>Safety review needed before live delivery</small> : null}
+          </li>)}</ul> : <a className={styles.packetOpen} href={toPipelinePath(file.generated ? `/api/referrals/${referral.id}/admission-summary?download=chart` : `/api/files/${encodeURIComponent(file.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${file.name}`}><Eye size={20} aria-hidden="true" />Open</a>}
         </div>
       </li>;
     })}</ul>

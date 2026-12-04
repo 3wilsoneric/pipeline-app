@@ -216,14 +216,14 @@ export default function AssessmentWorkingSection(props: WorkingSectionProps) {
     {renderReference()}
     <div data-guide-target="assessment-fields" data-assessment-question-editor className={styles.editor}>
       <div ref={editor} tabIndex={-1} role="region" aria-label={`${props.sectionLabel ?? "Assessment"} questions`} className={styles.questionPage} data-assessment-question-page>
-      {props.preparing && props.sectionLabel ? <h3 ref={sectionHeading} tabIndex={-1} data-assessment-section-heading className={styles.sectionHeading}>{props.sectionLabel}</h3> : null}
+      {props.preparing && props.sectionLabel ? <h3 ref={sectionHeading} tabIndex={-1} data-assessment-section-heading className={styles.sectionAnchor}><span className="sr-only">{props.sectionLabel}</span></h3> : null}
       {!groups.length ? <p className={styles.empty}>{isAssessmentFinalized(props.assessment) ? "Review this section in Current information." : "This section is complete. Review the reference, or continue to the next section."}</p> : null}
       {groups.map((group, position) => {
         // One page of groups: a heading wherever the group (preparation group or interview topic) changes.
         const heading = props.groupHeadings?.get(group.questions[0].field);
         const showHeading = heading && heading.key !== (position > 0 ? props.groupHeadings?.get(groups[position - 1].questions[0].field)?.key : undefined);
         return <Fragment key={group.label}>
-      {showHeading ? <h3 tabIndex={-1} data-assessment-group-heading={heading.key} className={`${styles.sectionHeading} ${styles.groupHeading}`}><AssessmentSectionIllustration section={heading.key} size={48} /><span>{heading.label}</span></h3> : null}
+      {showHeading ? <h3 tabIndex={-1} data-assessment-group-heading={heading.key} className={styles.sectionAnchor}><span className="sr-only">{heading.label}</span></h3> : null}
       <section aria-label={group.label} className={styles.questionGroup}>
         <div className={styles.fields}>
           {group.questions.map((question) => {
@@ -347,7 +347,7 @@ export function AssessmentReferenceValue({ question, data }: { question: Assessm
 
 export function AssessmentAnswerSource({ assessment, data, field }: { assessment: PipelineAssessmentRecord; data: AssessmentToolData; field: AssessmentToolFieldKey }) {
   const source = assessmentAnswerOrigin(assessment, data, field);
-  return source ? <span className={styles.answerSource}>{source}</span> : null;
+  return source && !["Entered in Pipeline", "Updated in this session"].includes(source) ? <span className={styles.answerSource}>{source}</span> : null;
 }
 
 // Interview: notes and Current information share the column beside the questions, one at a time, so the

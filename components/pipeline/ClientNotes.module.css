@@ -153,3 +153,6 @@
 @media (max-width: 767px) { .resize, .restoreSize { display: none; } .window { width: auto !important; height: calc(var(--mobile-viewport-height, 100dvh) - 112px) !important; } }
 @media (prefers-reduced-motion: no-preference) { .commands { animation: notes-enter var(--motion-enter) var(--ease-open); } }
 @media (forced-colors: active) { .commands button[aria-selected="true"] { outline-color: Highlight; } }
+
+/* The handoff footer owns the bottom edge; Notes stays above its actions. */
+:global(body:has([aria-label="Review client handoff"])) .floating { bottom: calc(88px + var(--spacing-action)); }
