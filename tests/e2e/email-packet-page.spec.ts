@@ -457,24 +457,45 @@ for (const width of [1440, 390]) test(`handoff uploads keep selections and recov
 
   let failPhysician = true;
   await page.route("**/api/uploads/local", async route => {
-    if (failPhysician && route.request().postDataBuffer()?.includes(Buffer.from("Physician report.txt"))) {
+    if (failPhysician && route.request().postDataBuffer()?.includes(Buffer.from("Physician report.docx"))) {
       await route.fulfill({ status: 503, json: { error: "Synthetic interrupted physician upload. Retry upload." } });
     } else await route.continue();
   });
   await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles([
     { name: "Additional notes.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic additional note") },
-    { name: "Physician report.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic physician report") },
+    { name: "scanner-087.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("Synthetic physician report") },
   ]);
-  await confirmReferralFileLabels(page, { "Additional notes.txt": "other", "Physician report.txt": "provider_form" });
+  const labelDialog = page.getByRole("dialog", { name: "Label your files", exact: true });
+  const documentType = labelDialog.getByRole("combobox", { name: "Document type for scanner-087.docx", exact: true });
+  await expect(documentType).toHaveValue("");
+  await expect(documentType).toHaveAttribute("required", "");
+  await labelDialog.getByRole("combobox", { name: "Document type for Additional notes.txt", exact: true }).selectOption("other");
+  const title = labelDialog.getByRole("textbox", { name: "Title for scanner-087.docx", exact: true });
+  await title.fill("Physician report");
+  await expect(labelDialog.getByRole("button", { name: "Add files", exact: true })).toBeDisabled();
+  await documentType.selectOption("provider_form");
+  await title.fill("Invalid/title");
+  await expect(title).toHaveAttribute("aria-invalid", "true");
+  await expect(labelDialog.getByRole("button", { name: "Add files", exact: true })).toBeDisabled();
+  await title.fill("Physician report");
+  await expect.poll(() => title.evaluate(element => {
+    const field = element.getBoundingClientRect();
+    const row = element.closest("label")!.parentElement!.parentElement!.parentElement!.getBoundingClientRect();
+    return field.top >= row.top && field.bottom <= row.bottom;
+  })).toBe(true);
+  expect(await checkA11y(page, 'dialog[open]')).toEqual([]);
+  expect(await labelDialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath(`handoff-titles-${width}.png`) });
+  await confirmReferralFileLabels(page, { "Additional notes.txt": "other", "scanner-087.docx": "provider_form" });
   await expect(uploader.getByRole("button", { name: "Retry upload", exact: true })).toBeVisible();
   await expect(review.getByRole("checkbox", { name: "Include Additional notes.txt", exact: true })).toBeChecked();
   await expect(note).toBeChecked();
   await expect(tb).not.toBeChecked();
   await expect(review.getByRole("button", { name: "Preview email", exact: true })).toBeDisabled();
-  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toContainText("Physician report.txt");
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toContainText("Physician report.docx");
   failPhysician = false;
   await uploader.getByRole("button", { name: "Retry upload", exact: true }).click();
-  const physician = review.getByRole("checkbox", { name: "Include Physician report.txt", exact: true });
+  const physician = review.getByRole("checkbox", { name: "Include Physician report.docx", exact: true });
   await expect(physician).toBeChecked();
   await expect(physician).toBeEnabled();
   await expect(uploader.getByRole("list", { name: "Queued referral files" })).toHaveCount(0);
@@ -482,9 +503,10 @@ for (const width of [1440, 390]) test(`handoff uploads keep selections and recov
   await expect(note).toBeChecked();
   await expect(tb).not.toBeChecked();
   const inventory = (await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files;
-  expect(inventory.map((file: { name: string }) => file.name).sort()).toEqual(["Additional notes.txt", "Optional care note.txt", "Physician report.txt", "TB test.txt"]);
-  const savedPhysician = inventory.find((file: { name: string }) => file.name === "Physician report.txt");
+  expect(inventory.map((file: { name: string }) => file.name).sort()).toEqual(["Additional notes.txt", "Optional care note.txt", "Physician report.docx", "TB test.txt"]);
+  const savedPhysician = inventory.find((file: { name: string }) => file.name === "Physician report.docx");
   expect(savedPhysician.category).toBe("Provider form");
+  expect((await (await page.request.get(`/api/files/${savedPhysician.id}`)).json()).file.original_file_name).toBe("scanner-087.docx");
   expect(await (await page.request.get(savedPhysician.downloadUrl)).text()).toBe("Synthetic physician report");
   const draftEndpoint = `/api/referrals/${referral.id}/handoff-recipients`;
   await expect.poll(async () => (await (await page.request.get(draftEndpoint)).json()).draft?.review?.selectedFiles?.ids).toContain(savedPhysician.id);
@@ -635,6 +657,7 @@ for (const width of [390, 834]) test(`packet check selects admission files and e
   await page.getByLabel("Choose referral documents", { exact: true }).setInputFiles(uploaded.map(name => ({ name, mimeType: "text/plain", buffer: Buffer.from(`Synthetic ${name}`) })));
   await confirmReferralFileLabels(page, { "Admission note.txt": "referral_packet", "Assessment notes.txt": "assessment", "Discharge Medication list.txt": "medication_list", "MAR.txt": "other", "Provider form.txt": "provider_form", "Face sheet.txt": "face_sheet", "LIC 601.txt": "lic_601_603", "LIC 602.txt": "lic_602", "scan-04.txt": "lic_601_603", ...otherDefaults });
   await expect.poll(async () => (await (await page.request.get(`/api/referrals/${referral.id}/admission-summary`)).json()).email.admission_packet.files.filter((file: { generated: boolean }) => !file.generated).map((file: { name: string }) => file.name).sort()).toEqual([...uploaded].sort());
+  await expect(page.getByTestId("workspace-save-status")).toHaveAttribute("title", "Files uploaded");
   const packet = (await (await page.request.get(`/api/referrals/${referral.id}/admission-summary`)).json()).email.admission_packet;
   expect(packet.default_selected_ids).toContain(packet.files.find((file: { generated: boolean }) => file.generated).document_id);
   expect(packet.files.filter((file: { document_id: string }) => packet.default_selected_ids.includes(file.document_id)).map((file: { name: string }) => file.name).sort())
@@ -648,6 +671,8 @@ for (const width of [390, 834]) test(`packet check selects admission files and e
   });
   await page.goto(`/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`);
   const dialog = await openFiles(page);
+  await expect(page.getByRole("region", { name: "Restored edits", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Remote changes", exact: true })).toHaveCount(0);
   for (const name of uploaded) await expect(dialog.getByRole("link", { name: `Open ${name}`, exact: true })).toBeVisible();
   await expect(dialog.getByRole("link")).toHaveCount(uploaded.length + 1);
   await expect(dialog.getByRole("checkbox", { name: "Include Client data sheet.pdf" })).toBeChecked();

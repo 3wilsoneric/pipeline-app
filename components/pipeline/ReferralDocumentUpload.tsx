@@ -6,13 +6,13 @@ import { createPortal } from "react-dom";
 import { ChevronDown, FileText, FileUp, X } from "lucide-react";
 import { documentCategories, type DocumentCategory } from "@/lib/extraction/contracts";
 import { isBrowserPreviewable } from "@/lib/extraction/document-access-policy";
-import { referralDocumentLabels, suggestReferralDocumentLabel, suggestUpdatedReferralDocumentLabel, validateReferralDocumentFiles, type LabeledReferralFile } from "@/lib/pipeline/referral-document-labels";
+import { referralDocumentLabels, referralFileTitleError, titleReferralFile, suggestReferralDocumentLabel, suggestUpdatedReferralDocumentLabel, validateReferralDocumentFiles, type LabeledReferralFile } from "@/lib/pipeline/referral-document-labels";
 import type { ReferralFile } from "@/lib/pipeline/referral-types";
 import UploadedDocumentList from "./UploadedDocumentList";
 import { useDesignV2 } from "@/components/design/DesignSwitch";
 import styles from "./ReferralDocumentUpload.module.css";
 
-type Selection = { file: File; category: DocumentCategory | ""; previousName?: string };
+type Selection = { file: File; category: DocumentCategory | ""; title?: string; previousName?: string };
 
 export default function ReferralDocumentUpload({ readOnly = false, collapsible = false, uploadOnly = false, queued, files, filesLoading, filesError, onRetryFiles, onAdd, onRemove, uploading, children }: {
   readOnly?: boolean;
@@ -68,7 +68,7 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
   const canAdd = documentSelectionReady(selection, readOnly);
   const commit = () => {
     if (!canAdd) return;
-    onAdd(selection as LabeledReferralFile[]);
+    onAdd(selection.map(({ file, category, title }) => ({ file: titleReferralFile(file, title ?? ""), category: category as DocumentCategory })));
     setSelection([]);
     trigger.current?.dispatchEvent(new CustomEvent("pipeline:guide-complete", { bubbles: true }));
   };
@@ -131,16 +131,22 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
     current?.showModal();
     return () => { current?.close(); previous?.focus({ preventScroll: true }); };
   }, []);
+  useEffect(() => {
+    // Validation can resize a row while its title is focused on a small screen.
+    dialog.current?.querySelector<HTMLInputElement>("input:focus")?.scrollIntoView({ block: "nearest" });
+  }, [selection]);
   return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={(event) => { event.stopPropagation(); onClose(); }}>
       <header><div><h2 id={titleId}>Label your files</h2><p id={descriptionId}>Check each document type. Nothing is uploaded until you add it.</p></div><button type="button" aria-label="Cancel file upload" onClick={() => onClose()}><X size={21} /></button></header>
       <div className={styles.rows}>
-        {selection.map(({ file, category, previousName }, index) => <div key={index} className={styles.row}>
+        {selection.map(({ file, category, title = "", previousName }, index) => <div key={index} className={styles.row}>
           <FileText className={styles.fileIcon} size={22} aria-hidden="true" />
           <div className={styles.filename}><strong>{file.name}</strong><small>{formatSize(file.size)}</small><button type="button" className={styles.previewToggle} aria-label={`Preview ${file.name}`} aria-expanded={previewFile === file} aria-controls={`${titleId}-preview-${index}`} onClick={() => setPreviewFile((current) => current === file ? null : file)}>Preview <ChevronDown size={16} aria-hidden="true" /></button>{previousName ? <small>Updated copy of {previousName}. The original stays in Files. Existing checklist links and chart answers are unchanged.</small> : null}</div>
-          <label><span>Document type</span><select autoFocus={index === 0} aria-label={`Document type for ${file.name}`} value={category} onChange={(event) => setSelection((current) => current.map((item, i) => i === index ? { ...item, category: event.target.value as Selection["category"] } : item))}>
+          <div className={styles.fileFields}><label><span>Document type</span><select required autoFocus={index === 0} aria-label={`Document type for ${file.name}`} value={category} onChange={(event) => setSelection((current) => current.map((item, i) => i === index ? { ...item, category: event.target.value as Selection["category"] } : item))}>
             <option value="">Choose a type</option>
             {documentCategories.map((value) => <option key={value} value={value}>{referralDocumentLabels[value]}</option>)}
           </select></label>
+          <label><span>Title (optional)</span><input aria-label={`Title for ${file.name}`} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })} value={title} maxLength={160} placeholder={file.name} aria-invalid={Boolean(referralFileTitleError(title))} aria-describedby={referralFileTitleError(title) ? `${titleId}-title-error-${index}` : undefined} onChange={(event) => setSelection((current) => current.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} /></label>
+          {referralFileTitleError(title) ? <p role="alert" id={`${titleId}-title-error-${index}`}>{referralFileTitleError(title)}</p> : null}</div>
           <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
             if (previewFile === file) setPreviewFile(selection.find((_, i) => i !== index)?.file ?? null);
             setSelection((current) => current.filter((_, i) => i !== index));
@@ -201,7 +207,7 @@ function QueuedDocuments({ files, onRemove, disabled }: { files: LabeledReferral
 }
 
 function documentSelectionReady(selection: Selection[], readOnly: boolean) {
-  return !readOnly && selection.length > 0 && selection.every((item) => Boolean(item.category));
+  return !readOnly && selection.length > 0 && selection.every((item) => Boolean(item.category) && !referralFileTitleError(item.title ?? ""));
 }
 
 function documentCountLabel(dragging: boolean, pending: number, uploaded: number) {

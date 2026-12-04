@@ -855,3 +855,17 @@ files. Older saved drafts lack that information, so a changed revision still use
 the former defaults until the draft has been opened and saved by this version.
 Revisit only if recovering those legacy exclusions is required; they cannot be
 reconstructed from a revision hash and selected IDs alone.
+
+### Optional upload titles (owner, 2026-12-03)
+
+Keep the required Document type dropdown and its existing choices in Label your
+files. Add an optional Title input beside it using the same control tokens; stack
+the fields on phones. This addresses scanner names that do not explain a file.
+The title controls the visible and attachment filename, preserving the original
+extension and storing the original filename separately. An empty title retains
+the original name. Labels still organize files and drive defaults; a title never
+changes the document type or verifies its contents. Every uploaded category stays
+available in Community files, with unsafe or unavailable contents visibly blocked.
+
+Titles are chosen before upload. Existing file renaming is outside this change;
+add it only if users need to retitle documents already stored.

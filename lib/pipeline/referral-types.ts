@@ -390,6 +390,7 @@ export type ReferralCreateInput = Omit<Referral, "id" | "version" | "sectionVers
 export type ReferralPatch = Partial<Omit<Referral, "id" | "version" | "clientId" | "sectionVersions" | "updatedBy">>;
 
 export type ReferralFile = {
+  originalName?: string;
   id: string;
   name: string;
   category: "Referral packet" | "Face sheet" | "Assessment" | "Medication list" | "TB test" | "Admission agreement" | "Conservatorship" | "LIC 602" | "LIC 601/603" | "Provider form" | "Payer verification" | "Responsible party" | "Other";

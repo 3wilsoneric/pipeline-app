@@ -1526,11 +1526,13 @@ export default function ReferralPacketCanvas({
     if (loadedReferralRef.current) void queueFileUpload(async () => {
       const current = loadedReferralRef.current;
       if (!current) return;
-      await uploadAdditionalFiles(current, files);
-      if (Object.keys(pendingDocumentsRef.current).length === 0 && additionalFilesRef.current.length === 0) {
-        dirtyKeysRef.current.delete("documents");
-        setDirtyKeys(new Set(dirtyKeysRef.current));
-      }
+      const snapshot = captureReferralSaveSnapshot(new Set(["documents"]),
+        currentDraftValues(fieldsRef.current, conservedRef.current, tagsInputRef.current, documentsRef.current, initialPacketRef.current),
+        initialPacketCategoryRef.current, pendingDocumentsRef.current);
+      const saved = await uploadAdditionalFiles(current, files);
+      // Retire the recovery copy through the same completion path as a chart save.
+      // It keeps newer field edits and any other queued uploads recoverable.
+      await finishReferralSave(saved, snapshot, true);
       setSavedAt("Files uploaded");
     }).catch((error) => setSaveError(error instanceof Error ? error.message : "File upload failed. Retry Save."));
   };

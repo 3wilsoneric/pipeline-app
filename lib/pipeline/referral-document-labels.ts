@@ -3,6 +3,26 @@ import type { ReferralFile } from "./referral-types";
 
 export type LabeledReferralFile = { file: File; category: DocumentCategory };
 
+// Keep provenance with the queued File so the same upload/recovery path handles
+// both primary packets and supporting documents without a second title store.
+export type TitledReferralFile = File & { originalFilename?: string };
+
+export function referralFileTitleError(title: string) {
+  return title.trim().length > 160 || /[\u0000-\u001f\u007f/\\]/u.test(title)
+    ? "Use a title of up to 160 characters without slashes or line breaks." : "";
+}
+
+export function titleReferralFile(file: File, title: string): TitledReferralFile {
+  if (referralFileTitleError(title)) throw new Error(referralFileTitleError(title));
+  const value = title.trim();
+  if (!value) return file;
+  const originalFilename = (file as TitledReferralFile).originalFilename ?? file.name;
+  const extension = originalFilename.match(/\.[a-z0-9]{1,15}$/iu)?.[0] ?? "";
+  const name = extension && !value.toLowerCase().endsWith(extension.toLowerCase()) ? value + extension : value;
+  if (name === file.name) return file;
+  return Object.assign(new File([file], name, { type: file.type, lastModified: file.lastModified }), { originalFilename });
+}
+
 export const referralDocumentLabels: Record<DocumentCategory, string> = {
   referral_packet: "Combined referral packet",
   face_sheet: "Face sheet",

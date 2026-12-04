@@ -131,8 +131,8 @@ export async function createDurableUploadTargets(
         if (Number(existing[0].referral_id) !== referralId) {
           throw new DocumentProcessingError("packet_id_conflict", 409, "This packet id belongs to another referral.");
         }
-        const existingFiles = await tx<{ file_id: string; expected_sha256: string; category: string; deleted_at: Date | null }[]>`
-          select pf.file_id, pf.expected_sha256, d.category, d.deleted_at
+        const existingFiles = await tx<{ file_id: string; expected_sha256: string; category: string; deleted_at: Date | null; original_file_name: string | null; file_name: string }[]>`
+          select pf.file_id, pf.expected_sha256, d.category, d.deleted_at, d.original_file_name, d.file_name
           from pipeline.packet_upload_files pf
           join pipeline.documents d on d.document_id = pf.document_id
           where pf.packet_id = ${packetId}::uuid order by pf.file_id
@@ -145,6 +145,8 @@ export async function createDurableUploadTargets(
             file.file_id !== requestFiles[index]?.file_id
               || file.expected_sha256 !== requestFiles[index]?.sha256
               || file.category !== (requestFiles[index]?.category ?? "referral_packet")
+              || (file.original_file_name ?? null) !== (requestFiles[index]?.original_filename ?? null)
+              || file.file_name !== requestFiles[index]?.filename
           )
         ) {
           throw new DocumentProcessingError("packet_payload_conflict", 409, "The packet id was already used with different files.");
@@ -168,12 +170,12 @@ export async function createDurableUploadTargets(
           insert into pipeline.documents (
             referral_id, person_id, category, file_name, content_type, byte_size, sha256,
             blob_container, blob_key, processing_status, uploaded_by, retention_until,
-            source_system, identity_status
+            source_system, identity_status, original_file_name
           ) values (
             ${referralId}, ${referrals[0].person_id}::uuid, ${file.category ?? "referral_packet"}, ${file.filename},
             ${file.content_type.toLowerCase()}, ${file.size}, ${file.sha256!}, ${rawContainer},
             ${target.blob_path}, 'reserved', ${actor.id}, now() + interval '7 years',
-            'pipeline', 'linked'
+            'pipeline', 'linked', ${file.original_filename ?? null}
           ) returning document_id
         `;
         await tx`
