@@ -374,7 +374,7 @@ test("unfinished planned date and file choices resume after closing the workspac
   await expect.poll(async () => (await (await page.request.get(`/api/referrals/${referral.id}/admission-summary`)).json()).email.admission_packet.files.length).toBe(3);
   await page.goto(url);
   const refreshed = await openAdmitDate(page);
-  await expect(refreshed.getByRole("checkbox", { name: "Include Optional referral note.txt" })).not.toBeChecked();
+  await expect(refreshed.getByRole("checkbox", { name: "Include Optional referral note.txt" })).toBeChecked();
   await expect(refreshed.getByRole("checkbox", { name: "Include scan-followup.txt" })).toBeChecked();
   await expect(refreshed.getByLabel("Planned admit date", { exact: true })).toHaveValue("2026-10-25");
 });
@@ -427,13 +427,123 @@ test("recipient changes clear authorization and preview edits persist without ch
   await expect(page.frameLocator('iframe[title="Meet the Client email preview"]').locator("body")).toContainText("Please prepare a quiet welcome.");
 });
 
+for (const width of [1440, 390]) test(`handoff uploads keep selections and recover a partial batch at ${width}px`, async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width, height: 900 });
+  const { referral } = await referralWithAssessment(page);
+  const url = `/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`;
+  let sendRequests = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && /\/(?:meet-client-email|communications\/[^/]+\/send)(?:\?|$)/.test(request.url())) sendRequests++;
+  });
+  await page.goto(url);
+  const review = await openFiles(page);
+  const uploader = review.getByRole("region", { name: "Add handoff files", exact: true });
+  await expect(uploader.getByRole("button", { name: "Add files", exact: true })).toBeVisible();
+  const picker = page.waitForEvent("filechooser");
+  await uploader.getByRole("button", { name: "Add files", exact: true }).focus();
+  await uploader.getByRole("button", { name: "Add files", exact: true }).press("Enter");
+  await (await picker).setFiles([
+    { name: "Optional care note.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic optional note") },
+    { name: "TB test.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic TB result") },
+  ]);
+  await confirmReferralFileLabels(page, { "Optional care note.txt": "assessment", "TB test.txt": "tb_test" });
+  const note = review.getByRole("checkbox", { name: "Include Optional care note.txt", exact: true });
+  const tb = review.getByRole("checkbox", { name: "Include TB test.txt", exact: true });
+  await expect(note).toBeChecked();
+  await expect(tb).toBeChecked();
+  await expect(tb).toBeEnabled();
+  await tb.uncheck();
+
+  let failPhysician = true;
+  await page.route("**/api/uploads/local", async route => {
+    if (failPhysician && route.request().postDataBuffer()?.includes(Buffer.from("Physician report.txt"))) {
+      await route.fulfill({ status: 503, json: { error: "Synthetic interrupted physician upload. Retry upload." } });
+    } else await route.continue();
+  });
+  await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles([
+    { name: "Additional notes.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic additional note") },
+    { name: "Physician report.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic physician report") },
+  ]);
+  await confirmReferralFileLabels(page, { "Additional notes.txt": "other", "Physician report.txt": "provider_form" });
+  await expect(uploader.getByRole("button", { name: "Retry upload", exact: true })).toBeVisible();
+  await expect(review.getByRole("checkbox", { name: "Include Additional notes.txt", exact: true })).toBeChecked();
+  await expect(note).toBeChecked();
+  await expect(tb).not.toBeChecked();
+  await expect(review.getByRole("button", { name: "Preview email", exact: true })).toBeDisabled();
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toContainText("Physician report.txt");
+  failPhysician = false;
+  await uploader.getByRole("button", { name: "Retry upload", exact: true }).click();
+  const physician = review.getByRole("checkbox", { name: "Include Physician report.txt", exact: true });
+  await expect(physician).toBeChecked();
+  await expect(physician).toBeEnabled();
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toHaveCount(0);
+  await expect(page).toHaveURL(url);
+  await expect(note).toBeChecked();
+  await expect(tb).not.toBeChecked();
+  const inventory = (await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files;
+  expect(inventory.map((file: { name: string }) => file.name).sort()).toEqual(["Additional notes.txt", "Optional care note.txt", "Physician report.txt", "TB test.txt"]);
+  const savedPhysician = inventory.find((file: { name: string }) => file.name === "Physician report.txt");
+  expect(savedPhysician.category).toBe("Provider form");
+  expect(await (await page.request.get(savedPhysician.downloadUrl)).text()).toBe("Synthetic physician report");
+  const draftEndpoint = `/api/referrals/${referral.id}/handoff-recipients`;
+  await expect.poll(async () => (await (await page.request.get(draftEndpoint)).json()).draft?.review?.selectedFiles?.ids).toContain(savedPhysician.id);
+  await page.reload();
+  await openFiles(page);
+  await expect(physician).toBeChecked();
+  await expect(note).toBeChecked();
+  await expect(tb).not.toBeChecked();
+  // The real local documents still await scanning. Adding them must not bypass it.
+  await expect(review).toContainText("A selected file needs a safety review");
+  expect(sendRequests).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await checkA11y(page, '[aria-label="Add handoff files"]')).toEqual([]);
+  await uploader.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath(`handoff-files-${width}.png`) });
+});
+
+test("another handoff keeps its review open and recovers a failed file-list refresh", async ({ page }) => {
+  const { referral } = await referralWithAssessment(page);
+  let rejectSummary = false;
+  await page.route(`**/api/referrals/${referral.id}/admission-summary`, async route => {
+    if (rejectSummary) return route.fulfill({ status: 503, json: { error: "Synthetic attachment list interruption" } });
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.email = { ...payload.email, example_only: false, can_send: true, sent_at: "2026-12-01T12:00:00Z" };
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto(`/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`);
+  await page.getByRole("button", { name: "Send another handoff", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Review another handoff" }).click();
+  const review = page.getByRole("dialog", { name: "Review handoff", exact: true });
+  const uploader = review.getByRole("region", { name: "Add handoff files", exact: true });
+  const file = { name: "Physician follow-up.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic physician follow-up") };
+  await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles(file);
+  await expect(page.getByRole("dialog", { name: "Label your files" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Label your files" })).toHaveCount(0);
+  await expect(review).toBeVisible();
+  rejectSummary = true;
+  await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles(file);
+  await confirmReferralFileLabels(page, { "Physician follow-up.txt": "provider_form" });
+  await expect(review.getByRole("button", { name: "Refresh files", exact: true })).toBeVisible();
+  await expect(review.getByRole("button", { name: "Preview email", exact: true })).toBeDisabled();
+  expect((await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files).toHaveLength(1);
+  rejectSummary = false;
+  await review.getByRole("button", { name: "Refresh files", exact: true }).click();
+  await expect(review.getByRole("checkbox", { name: "Include Physician follow-up.txt", exact: true })).toBeChecked();
+  await expect(review.getByRole("button", { name: "Refresh files", exact: true })).toHaveCount(0);
+  await expect(review).toBeVisible();
+});
+
 test("packet changes and assessment corrections return to their existing workspace views", async ({ page }) => {
   test.setTimeout(60_000);
   const { referral } = await referralWithAssessment(page);
   const url = `/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`;
   await page.goto(url); const files = await openFiles(page);
   await expect(files.getByRole("link", { name: "Open Client data sheet.pdf", exact: true })).toBeVisible();
-  await files.getByRole("button", { name: "Change packet files", exact: true }).click();
+  await expect(files.getByRole("button", { name: "Add files", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Workspace files", exact: true }).click();
   await expect(page).toHaveURL(/workspaceView=files/); await expect(files).toHaveCount(0);
   await page.goto(url); const summary = await openSummary(page);
   await summary.getByRole("button", { name: "Correct the assessment", exact: true }).click();

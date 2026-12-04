@@ -1538,12 +1538,14 @@ export default function ReferralPacketCanvas({
   const uploadAdditionalFiles = async (referral: Referral, files: LabeledReferralFile[]) => {
     if (!files.length) return referral;
     let latest = referral;
+    const addedDocumentIds: string[] = [];
     try {
       for (const entry of files) {
         const { file, category } = entry;
         setSavedAt(`Uploading ${file.name}...`);
         const result = await uploadReferralSupportingDocument(referral, file, category);
         if (!result.documents?.length) throw new Error(`${file.name} uploaded without a document record. Check the file list before retrying.`);
+        addedDocumentIds.push(...result.documents.map(document => document.document_id));
         const remaining = additionalFilesRef.current.filter((queued) => queued !== entry);
         additionalFilesRef.current = remaining;
         setAdditionalFiles(remaining);
@@ -1577,6 +1579,9 @@ export default function ReferralPacketCanvas({
         if (loadedReferralRef.current?.id === referral.id) setSaveAlert(fileChartRefreshWarning);
         latest = loadedReferralRef.current?.id === referral.id ? loadedReferralRef.current : referral;
       }
+      if (addedDocumentIds.length) window.dispatchEvent(new CustomEvent("pipeline:documents-changed", {
+        detail: { referralId: referral.id, refreshChart: false, addedDocumentIds },
+      }));
     }
     return latest;
   };
@@ -2908,10 +2913,11 @@ export default function ReferralPacketCanvas({
             ) : null
   );
 
-  const renderDocumentUpload = (collapsible: boolean, showChecklist = true) => (
+  const renderDocumentUpload = (collapsible: boolean, showChecklist = true, uploadOnly = false) => (
     <ReferralDocumentUpload
-      readOnly={readOnly || draftRecoveryLoading}
+      readOnly={readOnly || draftRecoveryLoading || uploadOnly && !handoff.editable}
       collapsible={collapsible}
+      uploadOnly={uploadOnly}
       queued={[
         ...(initialPacket ? [{ file: initialPacket, category: initialPacketCategory }] : []),
         ...Object.entries(pendingDocuments).map(([id, file]): LabeledReferralFile => {
@@ -2924,12 +2930,13 @@ export default function ReferralPacketCanvas({
       filesLoading={workspaceFilesLoading}
       filesError={workspaceFilesError}
       onRetryFiles={() => setWorkspaceFilesRevision((revision) => revision + 1)}
-      onAdd={addLabeledFiles}
+      onAdd={uploadOnly ? attachAdditionalFiles : addLabeledFiles}
       onRemove={removeQueuedFile}
       uploading={isSaving || uploadingDocumentIds.size > 0}
     >
+      {uploadOnly && saveError ? <div role="alert"><p>{saveError}</p><button type="button" className={intakeFormStyles.checklistToggle} disabled={isSaving || uploadingDocumentIds.size > 0} onClick={() => void saveWorkspaceDraft()}>Retry upload</button></div> : null}
       {historicalReadOnly ? <p className="text-sm text-[#52655d]">Files in this imported chart can be opened and downloaded. Add new files to the current referral.</p> : null}
-      {renderPacketReview()}
+      {!uploadOnly ? renderPacketReview() : null}
       {showChecklist ? <>
         <button type="button" className={intakeFormStyles.checklistToggle}
           aria-expanded={documentChecklistOpen}
@@ -2970,6 +2977,8 @@ export default function ReferralPacketCanvas({
                 onReferralChange={applyConfirmedWorkflowReferral}
                 onSendingChange={(sending) => { emailSendingRef.current = sending; setEmailSending(sending); }}
                 emailDraft={handoff}
+                fileUpload={displayedPage === "email" ? renderDocumentUpload(false, false, true) : undefined}
+                fileUploadPending={uploadingDocumentIds.size > 0 || additionalFiles.length > 0}
                 onOpenIntake={() => void navigatePage(1)}
                 onOpenFiles={() => void navigatePage("files")} onOpenAssessment={() => void navigatePage(2, undefined, "review")}
                 onOpenDecision={() => void navigatePage("workflow")}

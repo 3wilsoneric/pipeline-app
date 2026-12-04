@@ -839,3 +839,19 @@ Keep the file selector, manual exclusions, data sheet rule, saved history, and
 send/retry behavior unchanged. No new confirmation, click, or consent is added.
 Use the existing typography, status, border and control-size tokens; stack the
 file list on phones. This is presentation only.
+
+### Add files during handoff (owner, 2026-12-03)
+
+Community files includes an outlined Add files control using the existing file
+label/preview dialog and workspace upload queue. Uploads stay in the handoff;
+newly uploaded files are selected, and previously selected or excluded files keep
+their state across inventory refreshes. The Files tool still manages originals.
+Upload failures retain queued files and offer Retry upload beside the control.
+Preview waits for uploads and a current attachment list. File safety checks,
+the required data sheet, exact prepared preview, and explicit sending remain.
+
+Selection drafts now retain the inventory IDs that were visible when choosing
+files. Older saved drafts lack that information, so a changed revision still uses
+the former defaults until the draft has been opened and saved by this version.
+Revisit only if recovering those legacy exclusions is required; they cannot be
+reconstructed from a revision hash and selected IDs alone.

@@ -1,4 +1,7 @@
 .surface { --drop-background: var(--color-card-warm); --drop-border: var(--color-paper-rule); margin-bottom: 20px; color: var(--color-ink); }
+.addFiles { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--spacing-control); padding: 8px 12px; border: 1px solid var(--color-control-border); border-radius: var(--radius-input); background: var(--color-paper); color: var(--color-link); font: inherit; font-size: var(--text-label); font-weight: 600; cursor: pointer; }
+.addFiles:hover:enabled, .surface[data-file-drag-active] .addFiles { background: var(--color-card-warm); }
+.addFiles:disabled { opacity: .5; cursor: wait; }
 .compact { margin-bottom: 16px; border: 1px solid #d8e0dc; border-radius: 8px; background: #fff; }
 .compact .dropzone { gap: 12px; padding: 10px 16px; border: 0; border-radius: 8px 8px 0 0; }
 .compact .uploadIcon { width: 36px; height: 40px; }

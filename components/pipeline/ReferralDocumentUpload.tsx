@@ -14,9 +14,10 @@ import styles from "./ReferralDocumentUpload.module.css";
 
 type Selection = { file: File; category: DocumentCategory | ""; previousName?: string };
 
-export default function ReferralDocumentUpload({ readOnly = false, collapsible = false, queued, files, filesLoading, filesError, onRetryFiles, onAdd, onRemove, uploading, children }: {
+export default function ReferralDocumentUpload({ readOnly = false, collapsible = false, uploadOnly = false, queued, files, filesLoading, filesError, onRetryFiles, onAdd, onRemove, uploading, children }: {
   readOnly?: boolean;
   collapsible?: boolean;
+  uploadOnly?: boolean;
   queued: LabeledReferralFile[];
   files: ReferralFile[];
   filesLoading: boolean;
@@ -53,7 +54,7 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
   }, [dragging]);
 
   const choose = (chosen: File[], previous?: ReferralFile | null) => {
-    if (readOnly || !chosen.length) return;
+    if (readOnly || uploadOnly && uploading || !chosen.length) return;
     if (panel.current) panel.current.open = true;
     const invalid = validateReferralDocumentFiles(chosen);
     setError(invalid);
@@ -81,29 +82,29 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
   </>;
   const uploadControl = <>
     {!readOnly ? <>
-      <button ref={trigger} type="button" data-guide-target="initial-packet-upload" className={styles.dropzone} onClick={() => input.current?.click()}>
-        <span className={styles.uploadIcon}><FileUp size={24} aria-hidden="true" /></span>
+      <button ref={trigger} type="button" data-guide-target="initial-packet-upload" disabled={uploadOnly && uploading} className={uploadOnly ? styles.addFiles : styles.dropzone} onClick={() => input.current?.click()}>
+        {uploadOnly ? <><FileUp size={18} aria-hidden="true" />{dragging ? "Drop files" : "Add files"}</> : <><span className={styles.uploadIcon}><FileUp size={24} aria-hidden="true" /></span>
         <span><strong>{dragging ? "Release to label your files" : "Drop files or choose files"}</strong><span>Label before adding. Up to 100 MB per file.</span></span>
-        <span className={styles.browse}>Choose files</span>
+        <span className={styles.browse}>Choose files</span></>}
       </button>
       <input ref={input} type="file" multiple data-testid="referral-documents-input" aria-label="Choose referral documents" className="sr-only" tabIndex={-1} disabled={readOnly} onChange={(event) => { choose(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
       <input ref={updateInput} type="file" aria-label="Choose updated document" className="sr-only" tabIndex={-1} disabled={readOnly || uploading} onChange={(event) => { choose(Array.from(event.target.files ?? []), updateTarget.current); updateTarget.current = null; event.target.value = ""; }} />
     </> : null}
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     <QueuedDocuments files={queued} onRemove={onRemove} disabled={readOnly || uploading} />
-    {renderFileStatus()}
+    {!uploadOnly ? renderFileStatus() : null}
   </>;
   const content = <>
     <UploadedDocumentList files={files} readOnly={readOnly} updating={uploading} onUpdate={(file) => { updateTarget.current = file; updateInput.current?.click(); }} />
     {children}
   </>;
-  return <section data-guide-target="workspace-files-upload" aria-label="Document checklist" className={`${styles.surface} ${collapsible ? styles.compact : ""}`} data-file-drag-active={dragging || undefined}
+  return <section data-guide-target="workspace-files-upload" aria-label={uploadOnly ? "Add handoff files" : "Document checklist"} className={`${styles.surface} ${collapsible ? styles.compact : ""}`} data-file-drag-active={dragging || undefined}
     onDragEnter={(event) => { if (readOnly || !event.dataTransfer.types.includes("Files")) return; event.preventDefault(); depth.current++; setDragging(true); }}
     onDragOver={(event) => { if (!event.dataTransfer.types.includes("Files")) return; event.preventDefault(); event.dataTransfer.dropEffect = readOnly ? "none" : "copy"; }}
     onDragLeave={(event) => { if (!event.dataTransfer.types.includes("Files")) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setDragging(false); }}
     onDrop={(event) => { if (!event.dataTransfer.types.includes("Files") && !event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); depth.current = 0; setDragging(false); trigger.current?.focus({ preventScroll: true }); choose(Array.from(event.dataTransfer.files)); }}>
     {uploadControl}
-    {collapsible ? <details ref={panel} data-testid="document-checklist-panel" className={styles.panel}>
+    {uploadOnly ? children : collapsible ? <details ref={panel} data-testid="document-checklist-panel" className={styles.panel}>
       <summary data-testid="document-checklist-toggle"><strong>{designV2 ? <FileText size={20} aria-hidden="true" /> : null}Documents</strong><span>{documentCountLabel(dragging, queued.length, files.length)}<ChevronDown size={18} aria-hidden="true" /></span></summary>
       <div className={styles.contents}>{content}</div>
     </details> : content}
@@ -130,7 +131,7 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
     current?.showModal();
     return () => { current?.close(); previous?.focus({ preventScroll: true }); };
   }, []);
-  return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={() => onClose()}>
+  return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={(event) => { event.stopPropagation(); onClose(); }}>
       <header><div><h2 id={titleId}>Label your files</h2><p id={descriptionId}>Check each document type. Nothing is uploaded until you add it.</p></div><button type="button" aria-label="Cancel file upload" onClick={() => onClose()}><X size={21} /></button></header>
       <div className={styles.rows}>
         {selection.map(({ file, category, previousName }, index) => <div key={index} className={styles.row}>
