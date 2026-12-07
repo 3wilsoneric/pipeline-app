@@ -63,6 +63,18 @@ test("scheduled, started, completed and signed assessments move with their evide
   assert.equal(denied.stage, null, "a recorded denial must leave the current-work board");
 });
 
+test("a saved review recommendation outranks stale assessment progress without completing the chart", () => {
+  const recommendation = { assessmentId: "current", outcome: "needs_more_information" };
+  const context = { assessmentId: "current", assessmentStarted: true, assessmentComplete: false, recommendation };
+  const result = board({ ...referral, workflowStatus: "assessment_in_progress" }, context);
+  assert.equal(result.detail, "Under review");
+  assert.equal(result.stage, "decision");
+  assert.equal(result.location.view, "workflow");
+  assert.equal(board({ ...referral, assessmentRecommendation: recommendation }, { ...context, recommendation: undefined }).detail, "Under review");
+  assert.equal(board({ ...referral, workflowStatus: "decision_pending" }, { ...context, assessmentId: "new-assessment" }).detail, "Assessment underway");
+  assert.equal(board(referral, { ...context, decision: { outcome: "declined" } }).detail, "Denied");
+});
+
 test("acceptance needs signing and admission requirements, not later profile reconciliation", () => {
   const requirement = { id: "test", type: "signed_admission_agreement", label: "Admission agreement", nextStep: "Attach admission agreement", requiredFor: "move_in", status: "needed" };
   assert.equal(board(referral, { decision: accepted }).detail, "Accept");

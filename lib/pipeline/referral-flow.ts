@@ -70,9 +70,6 @@ function decisionBoardState(referral: Referral, context: WorkflowContext, state:
   }
   if (state.outcome === "declined") return boardCard(null, "Denied", "Open workspace", "workflow");
   if (state.outcome === "accepted") return acceptedBoardState(referral, context, state);
-  if (["recommendation_submitted", "decision_pending"].includes(referral.workflowStatus ?? "")) {
-    return boardCard("decision", "Under review", "Record decision", "workflow");
-  }
   return null;
 }
 
@@ -92,6 +89,15 @@ function acceptedBoardState(referral: Referral, context: WorkflowContext, state:
 }
 
 function assessmentBoardState(referral: Referral, context: WorkflowContext, state: WorkspaceStateProjection): ReferralBoardState {
+  // The saved recommendation is authoritative even when an older answer save
+  // left the denormalized referral status behind. Do not carry it into a new assessment.
+  const recommendation = context.recommendation ?? referral.assessmentRecommendation;
+  const pendingDecision = recommendation
+    ? !context.assessmentId || recommendation.assessmentId === context.assessmentId
+    : ["recommendation_submitted", "decision_pending"].includes(referral.workflowStatus ?? "");
+  if (pendingDecision && (context.review ?? referral.assessmentReview)?.status !== "changes_requested") {
+    return boardCard("decision", "Under review", "Record decision", "workflow");
+  }
   if (state.assessment === "signed") return boardCard("decision", "Under review", "Record decision", "workflow");
   if (state.assessment === "ready_to_sign") return { ...boardCard("in_progress", "Ready to sign", "Review and sign the assessment", "assessment"), location: { view: "assessment", assessmentMode: "review" } };
   if (["in_progress", "waiting_for_information"].includes(state.assessment)) return boardCard("in_progress", "Assessment underway", "Continue assessment", "assessment");

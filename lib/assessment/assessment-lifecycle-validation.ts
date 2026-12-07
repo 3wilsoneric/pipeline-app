@@ -80,7 +80,10 @@ export function getAssessmentCompletionBlockers(
 export function getReferralWorkflowStatusAfterAssessment(
   assessment: PipelineAssessmentRecord,
   action: AssessmentAuditAction,
+  recommendationAssessmentId?: string | null,
 ): ReferralWorkflowStatus {
+  // Answer saves do not revoke a saved recommendation for this assessment.
+  if (recommendationAssessmentId && recommendationAssessmentId === assessment.assessment_id) return "decision_pending";
   if (assessment.signed_at) return "assessment_signed";
   if (action === "assessment_cancelled" || action === "assessment_no_show") return "ready_to_schedule";
   // Completed legacy records predate explicit start/sign events. Keep their
