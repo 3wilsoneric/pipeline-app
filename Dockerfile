@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:22-alpine AS dependencies
+# Keep build and runtime on the verified base; review this digest during runtime upgrades.
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS dependencies
 
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
@@ -14,7 +15,7 @@ RUN npm ci
 COPY scripts/build-runtime-ops-dependencies.mjs ./scripts/build-runtime-ops-dependencies.mjs
 RUN node scripts/build-runtime-ops-dependencies.mjs /app/node_modules /app/runtime-ops-node_modules
 
-FROM node:22-alpine AS builder
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS builder
 
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
@@ -42,7 +43,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 RUN --mount=type=secret,id=next_server_actions_encryption_key,required=true \
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY="$(cat /run/secrets/next_server_actions_encryption_key)" npm run build
 
-FROM node:22-alpine AS runtime
+FROM node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production \
