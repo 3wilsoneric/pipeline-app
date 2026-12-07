@@ -306,7 +306,7 @@ function ResidentProfile({
         <div className="mt-5 min-w-0 space-y-5">
           {renderIdentityConnection()}
 
-          <ClientAssessmentRecords assessments={assessmentRecords} editableAssessmentId={editableAssessmentId} onEditField={onEditAssessmentField} />
+          <ClientAssessmentRecords assessments={assessmentRecords} referrals={profile.pipeline.referrals} editableAssessmentId={editableAssessmentId} onEditField={onEditAssessmentField} />
 
           {completedAssessments.length > 0 ? (
             <ProfileSection title="Assessments">

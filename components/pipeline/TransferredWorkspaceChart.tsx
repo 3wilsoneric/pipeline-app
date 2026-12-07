@@ -34,7 +34,7 @@ export default function WorkspaceClientChart({ referral, headerActions, contactA
   onOpenAssessment?: () => void;
   onOpenFinish?: () => void;
 }) {
-  if (practice || assessmentOnly) return assessment ? <ClientAssessmentRecord assessment={assessment} onEditField={onEditAssessmentField} /> : null;
+  if (practice || assessmentOnly) return assessment ? <ClientAssessmentRecord assessment={assessment} referral={referral} onEditField={onEditAssessmentField} /> : null;
   return <WorkspaceClientChartLoader key={referral?.clientId ?? "unlinked"} referral={referral} reference={reference} headerActions={headerActions} contactActions={contactActions} assessmentEntry={assessmentEntry} assessment={assessment} onEditReferralField={onEditReferralField} onEditAssessmentField={onEditAssessmentField} onOpenDecision={onOpenDecision} onOpenAssessment={onOpenAssessment} onOpenFinish={onOpenFinish} />;
 }
 
@@ -65,11 +65,11 @@ function WorkspaceClientChartLoader({ referral, reference, headerActions, contac
   // Order follows staff feedback: where it stands, then the admission checklist, then (once signed) the assessment summary.
   const standing = !reference && designV2 && referral && !isClientChartWorkspace(referral) ? <><ReferralStandingGlance referralId={referral.id}>{homeChart ? contactActions : null}</ReferralStandingGlance>{checklist}<AssessmentSummaryGlance assessment={assessment} /></> : null;
   // Every recorded answer, closed at the bottom so the Chart holds the full picture (docs/design/DECISIONS.md, "Chart assessment section").
-  const answers = (homeChart || reference) && assessment ? <>{assessmentEntry}<ClientAssessmentRecord assessment={assessment} onEditField={onEditAssessmentField} collapsible /></> : null;
+  const answers = (homeChart || reference) && assessment ? <>{assessmentEntry}<ClientAssessmentRecord assessment={assessment} referral={referral} onEditField={onEditAssessmentField} collapsible /></> : null;
   // Redesign: the Chart built by the process — Assessment, Decision, Finish & send in order, each filed when done
   // (docs/design/DECISIONS.md, "Chart built by the process"). Replaces "Where this referral stands" and the loose cards.
   const process = homeChart ? <ChartProcess referralId={homeChart.id} assessment={assessment} entry={assessment ? assessmentEntry : undefined}
-    record={assessment ? <ClientAssessmentRecord assessment={assessment} onEditField={onEditAssessmentField} collapsible /> : undefined}
+    record={assessment ? <ClientAssessmentRecord assessment={assessment} referral={referral} onEditField={onEditAssessmentField} collapsible /> : undefined}
     appointment={contactActions} onOpenAssessment={onOpenAssessment} onOpenDecision={onOpenDecision} onOpenFinish={onOpenFinish} /> : null;
   const [profile, setProfile] = useState<UnifiedClientProfileResponse | null>(() => readPipelineJsonCache<UnifiedClientProfileResponse>(profilePath) ?? null);
   const [error, setError] = useState("");
@@ -93,7 +93,7 @@ function WorkspaceClientChartLoader({ referral, reference, headerActions, contac
     {!profilePath ? <p role="alert">{intakeReferral ? "Supporting records need a client connection. Referral details remain available." : "This workspace needs its client identity connected before the chart can be loaded."}</p>
       : error ? <div role="alert" className="py-4 text-[13px] text-[#59645e]">{intakeReferral ? "Supporting records could not be loaded. Referral details remain available." : error} <button type="button" className="ml-3 underline" onClick={() => setRetry((value) => value + 1)}>Retry</button></div>
       : <p role="status" className="py-4 text-[12px] text-[#68716d]">{intakeReferral ? "Loading supporting records..." : "Loading client chart..."}</p>}
-    {assessment && !designV2 ? <ClientAssessmentRecord assessment={assessment} onEditField={onEditAssessmentField} /> : homeChart ? null : answers}
+    {assessment && !designV2 ? <ClientAssessmentRecord assessment={assessment} referral={referral} onEditField={onEditAssessmentField} /> : homeChart ? null : answers}
   </>;
   // Keep the same sibling slots as the loading/error view. An extra fragment
   // here remounts the intake chart when supporting records arrive, losing focus.

@@ -8,6 +8,7 @@ import { isDocumentRequirementType } from "./document-requirements";
 import { getWorkspaceAdmissionOutcome, getWorkspaceWorkflowLabel } from "./workspace-presentation";
 import { assumedAdmissionDate } from "./admission-lifecycle";
 import { DUE_AWAITING_CENSUS_LABEL } from "./admission-confirmation";
+import { assessmentReviewLabel } from "../assessment/assessment-records";
 
 export const activeReferralFlowStates = [
   { key: "ready_to_schedule", label: "Intake & scheduling", emptyLabel: "No intake or scheduling work" },
@@ -90,17 +91,11 @@ function acceptedBoardState(referral: Referral, context: WorkflowContext, state:
 }
 
 function assessmentBoardState(referral: Referral, context: WorkflowContext, state: WorkspaceStateProjection): ReferralBoardState {
-  const review = context.review ?? referral.assessmentReview;
-  if (review?.status === "changes_requested" && (!context.assessmentId || !review.assessmentId || review.assessmentId === context.assessmentId || review.successorAssessmentId === context.assessmentId)) {
+  const reviewLabel = assessmentReviewLabel({ ...referral, assessmentReview: context.review ?? referral.assessmentReview, assessmentRecommendation: context.recommendation ?? referral.assessmentRecommendation }, context.assessmentId);
+  if (reviewLabel === "Changes requested") {
     return boardCard("in_progress", "Changes requested", "Continue assessment", "assessment");
   }
-  // The saved recommendation is authoritative even when an older answer save
-  // left the denormalized referral status behind. Do not carry it into a new assessment.
-  const recommendation = context.recommendation ?? referral.assessmentRecommendation;
-  const pendingDecision = recommendation
-    ? !context.assessmentId || recommendation.assessmentId === context.assessmentId
-    : ["recommendation_submitted", "decision_pending"].includes(referral.workflowStatus ?? "");
-  if (pendingDecision) {
+  if (reviewLabel === "Under review") {
     return boardCard("decision", "Under review", "Record decision", "workflow");
   }
   if (state.assessment === "signed") return boardCard("decision", "Under review", "Record decision", "workflow");

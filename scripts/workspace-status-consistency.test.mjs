@@ -20,6 +20,7 @@ const cases = [
   ["confirmed chart", {}, { ...assessment, assessmentSigned: true }, "Under review"],
   ["saved review over stale status", { assessmentRecommendation: { assessmentId: "current", outcome: "needs_more_information" } }, assessment, "Under review"],
   ["changes requested after signature", { assessmentReview: { status: "changes_requested" } }, { ...assessment, assessmentSigned: true }, "Changes requested"],
+  ["legacy change request", { workflowStatus: "changes_requested" }, assessment, "Changes requested"],
   ["acceptance before confirmation", { admissionDecision: accepted }, assessment, "Accepted"],
   ["signed acceptance awaiting arrival", { admissionDecision: accepted }, { ...assessment, assessmentSigned: true }, "Awaiting admit"],
   ["handoff sent is not admission", { admissionDecision: accepted }, { ...assessment, assessmentSigned: true, packetSentAt: "2026-12-04T12:00:00Z" }, "Awaiting admit"],
@@ -44,4 +45,18 @@ test("client chart labels give recorded completion precedence over start time wi
   assert.equal(assessmentProgressLabel({ ...started, schedule_status: "completed" }), "Interview complete");
   assert.equal(assessmentProgressLabel({ ...started, status: "complete" }), "Ready to sign");
   assert.equal(assessmentProgressLabel({ ...started, signed_at: "2026-12-03T12:00:00Z" }), "Signed");
+});
+
+test("client chart review matches the current assessment without completing or signing it", () => {
+  const started = { assessment_id: "current", started_at: "2026-12-01T12:00:00Z", signed_at: null, status: "draft" };
+  const review = { ...referral, assessmentRecommendation: { assessmentId: "current", outcome: "needs_more_information" } };
+  assert.equal(assessmentProgressLabel(started, review), "Under review");
+  assert.equal(assessmentProgressLabel({ ...started, status: "complete" }, review), "Under review");
+  assert.equal(assessmentProgressLabel(started, { ...referral, workflowStatus: "decision_pending" }), "Under review");
+  assert.equal(assessmentProgressLabel({ ...started, assessment_id: "newer" }, review), "In progress");
+  assert.equal(assessmentProgressLabel(started, { ...review, assessmentReview: { status: "changes_requested", assessmentId: "current" } }), "Changes requested");
+  assert.equal(assessmentProgressLabel(started, { ...review, assessmentReview: { status: "changes_requested", assessmentId: "older" } }), "Under review");
+  assert.equal(assessmentProgressLabel(started, { ...review, assessmentReview: { status: "changes_requested", assessmentId: "older", successorAssessmentId: "current" } }), "Changes requested");
+  assert.equal(started.signed_at, null);
+  assert.equal(started.status, "draft");
 });

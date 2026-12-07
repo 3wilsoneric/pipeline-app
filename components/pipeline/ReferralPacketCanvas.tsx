@@ -57,7 +57,7 @@ import { usePhoneAssessment } from "./use-phone-layout";
 import { ClientNotesButton } from "@/components/pipeline/ClientNotes";
 import workspaceFolderStyles from "./ReferralWorkspaceFolder.module.css";
 import intakeFormStyles from "./ReferralIntakeForm.module.css";
-import { assessmentProgressLabel, type AssessmentListResponse, type PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
+import { assessmentProgressLabel, assessmentReviewLabel, type AssessmentListResponse, type PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
 import { hasActiveAssessmentSchedule } from "@/components/pipeline/assessment-workspace-state";
 import DeleteWorkspaceDialog from "@/components/pipeline/DeleteWorkspaceDialog";
 import ActionDetailDialog from "@/components/pipeline/ActionDetailDialog";
@@ -3295,6 +3295,7 @@ export default function ReferralPacketCanvas({
                   <button type="button" onClick={() => void navigatePage(3)} className="min-h-11 rounded-md bg-[#087d66] px-6 text-[14px] font-semibold text-white">Done</button>
                 </div> : <ChartCompletionRail
                   assessmentSummary={assessmentSummary}
+                  referral={loadedReferral}
                   continuing={isSaving}
                   hasReferral={Boolean(loadedReferral) || trainingIntakeMode}
                   onContinue={() => void continueToAssessment()}
@@ -3644,13 +3645,12 @@ function workspaceStepDetails(referral: Referral | null, assessment: {
   const decision = referral.admissionDecision;
   const plannedDate = getPlannedAdmissionDate(referral);
   const status = assumedAdmissionDate(referral) ? "admitted" : referral.workflowStatus;
-  const recommendation = referral.assessmentRecommendation;
-  const underReview = recommendation && recommendation.assessmentId === assessment.assessmentId && referral.assessmentReview?.status !== "changes_requested";
+  const reviewLabel = assessmentReviewLabel(referral, assessment.assessmentId);
   const details: StepDetails = {
     3: { label: workflowStatusLabels.ready_to_schedule, date: referral.createdAt },
     workflow: decision
       ? { label: workflowStatusLabels[decision.outcome], date: decision.decidedAt, neutral: decision.outcome === "declined" }
-      : { label: underReview || status === "decision_pending" ? "Under review" : status && ["recommendation_submitted", "changes_requested"].includes(status) ? workflowStatusLabels[status] : "Decision not recorded" },
+      : { label: reviewLabel ?? "Decision not recorded" },
     email: referral.placementCancellation
       ? { label: "Did not move in", date: referral.placementCancellation.cancelledAt, neutral: true }
       : status === "admitted"
@@ -3664,7 +3664,7 @@ function workspaceStepDetails(referral: Referral | null, assessment: {
             : { label: "Meet the Client" },
   };
   if (assessment.assessmentId) details[2] = {
-    label: assessmentRailStatus(assessment),
+    label: assessmentRailStatus(assessment, referral),
     date: assessment.signedAt || assessment.startedAt || (hasActiveAssessmentSchedule({ scheduled_start_at: assessment.scheduledStartAt, schedule_status: assessment.scheduleStatus }) ? assessment.scheduledStartAt : null),
   };
   return details;
@@ -3826,6 +3826,7 @@ function chartGuideTarget(title: string) {
 
 function ChartCompletionRail({
   assessmentSummary,
+  referral,
   continuing,
   hasReferral,
   onContinue,
@@ -3840,12 +3841,13 @@ function ChartCompletionRail({
     startedAt?: string | null;
     signedAt?: string | null;
   };
+  referral: Referral | null;
   continuing: boolean;
   hasReferral: boolean;
   onContinue: () => void;
 }) {
   const action = assessmentRailAction(assessmentSummary);
-  const status = assessmentRailStatus(assessmentSummary);
+  const status = assessmentRailStatus(assessmentSummary, referral);
 
   return (
     <div className={intakeFormStyles.continueRow}>
@@ -3874,8 +3876,8 @@ function assessmentRailAction(
   });
 }
 
-function assessmentRailStatus(summary: { status?: string; signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] }) {
-  return assessmentProgressLabel({ status: summary.status, signed_at: summary.signedAt, started_at: summary.startedAt, scheduled_start_at: summary.scheduledStartAt, schedule_status: summary.scheduleStatus });
+function assessmentRailStatus(summary: { assessmentId?: string; status?: string; signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] }, referral?: Referral | null) {
+  return assessmentProgressLabel({ assessment_id: summary.assessmentId, status: summary.status, signed_at: summary.signedAt, started_at: summary.startedAt, scheduled_start_at: summary.scheduledStartAt, schedule_status: summary.scheduleStatus }, referral);
 }
 
 function ChartStatusRow({ label, value }: { label: string; value: string }) {

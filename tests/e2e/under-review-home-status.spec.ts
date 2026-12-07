@@ -33,5 +33,16 @@ for (const width of [1440, 390]) test(`Under review survives an answer save and 
   await expect(page.getByRole("button", { name: `Open ${referral.name} referral workspace`, exact: true })).toContainText("Under review");
   await page.goto(`${workspace}&workspaceView=workflow`);
   await expect(decision.getByRole("region", { name: "Recommendation on file" })).toContainText("Under review");
+  if (width > 1000) {
+    const stage = page.getByRole("navigation", { name: "Workspace stages" }).getByRole("button", { name: "Assessment", exact: true });
+    await expect(stage).toContainText("Under review");
+    await expect(stage).not.toContainText("In progress");
+  }
+  await page.goto(`${workspace}&workspaceStage=chart`);
+  const heading = page.getByRole("article", { name: "Assessment record", exact: true }).locator(":scope > details > summary");
+  await expect(heading).toContainText("Under review");
+  await expect(heading).not.toContainText("In progress");
+  await page.reload();
+  await expect(heading).toContainText("Under review");
   await page.screenshot({ path: info.outputPath(`under-review-${width}.png`) });
 });
