@@ -79,6 +79,7 @@ import type { ReferralCreateInput, ReferralPatch } from "@/lib/pipeline/referral
 import {
   fetchCurrentPipelineUser,
   fetchPipelineJson,
+  usePipelineDataGeneration,
   PipelineApiError,
   type PipelineCurrentUser,
 } from "@/lib/auth/authenticated-fetch";
@@ -416,6 +417,7 @@ export default function ReferralPacketCanvas({
   onOpenAssignedWork,
 }: ReferralPacketCanvasProps = {}) {
   const designV2 = useDesignV2();
+  const dataGeneration = usePipelineDataGeneration();
   const phone = usePhoneAssessment();
   const [fields, setFields] = useState<Record<FieldKey, PacketField>>(() => ({
     ...initialFields,
@@ -1460,7 +1462,7 @@ export default function ReferralPacketCanvas({
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [editableReferralId]);
+  }, [editableReferralId, dataGeneration]);
 
   useEffect(() => {
     const referralId = editableReferralId;

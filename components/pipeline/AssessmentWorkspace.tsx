@@ -24,6 +24,7 @@ import {
 import {
   fetchCurrentPipelineUser,
   fetchPipelineJson,
+  usePipelineDataGeneration,
   PipelineApiError,
   type PipelineCurrentUser,
 } from "@/lib/auth/authenticated-fetch";
@@ -414,6 +415,7 @@ export default function AssessmentWorkspace({
   onOpenAssignedWork,
   onActiveSectionChange,
 }: AssessmentWorkspaceProps) {
+  const dataGeneration = usePipelineDataGeneration();
   const { contentRef, beforeNavigationRef, setAssessmentFocused } = usePipelineShell();
   const initialTrainingAssessmentRef = useRef(initialTrainingAssessment);
   const phoneLayout = usePhoneAssessment();
@@ -2442,6 +2444,9 @@ export default function AssessmentWorkspace({
         checking = false;
       }
     };
+    // A confirmed save (including another open tab) refreshes the current
+    // record now; polling remains the fallback for changes from other devices.
+    void checkForChanges();
     const interval = window.setInterval(checkForChanges, 3_000);
     const onFocus = () => void checkForChanges();
     window.addEventListener("focus", onFocus);
@@ -2450,7 +2455,7 @@ export default function AssessmentWorkspace({
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
     };
-  }, [receiveRemoteAssessment, selected?.assessment_id, trainingAssessmentMode, workspaceActive]);
+  }, [receiveRemoteAssessment, selected?.assessment_id, trainingAssessmentMode, workspaceActive, dataGeneration]);
 
   useEffect(() => {
     if (!workspaceActive || trainingAssessmentMode || !referralId || !selected?.assessment_id) return;
