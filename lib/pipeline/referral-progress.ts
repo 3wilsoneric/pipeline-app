@@ -3,6 +3,7 @@ import type { AdmissionRequirement, Referral } from "./referral-types";
 import { isUnassignedOwner } from "./referral-ownership";
 import type { WorkflowContext } from "./workflow-records";
 import { getAssessmentCompletionSummary } from "@/lib/assessment/assessment-completion";
+import { getReferralBoardState, type ReferralBoardState } from "./referral-flow";
 import { hasInitialDocument, hasManualIntakeAuthorization } from "./workflow-status";
 import {
   getWorkspaceState,
@@ -32,6 +33,7 @@ export type ReferralProgressSection = {
 
 export type ReferralProgress = {
   referral_id: number;
+  board: ReferralBoardState;
   /** Independent durable facts used by queues and workflow surfaces. */
   state: WorkspaceStateProjection;
   phase: ReferralProgressPhase;
@@ -96,6 +98,7 @@ export function getReferralProgress(referral: Referral, context: WorkflowContext
     || state.assessment === "waiting_for_information" || awaitingAdmission;
   return {
     referral_id: referral.id,
+    board: getReferralBoardState(referral, context, state),
     state,
     phase: getPhase(referral, context),
     overall: {

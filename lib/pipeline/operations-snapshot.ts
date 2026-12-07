@@ -11,7 +11,6 @@ import { getExtractionBackendReadiness } from "@/lib/extraction/backend-config";
 import { getReferralProgress, type ReferralProgress } from "@/lib/pipeline/referral-progress";
 import {
   activeReferralFlowStates,
-  getReferralBoardState,
   referralFlowStateForWorkspaceFocus,
   type ActiveReferralFlowState,
 } from "@/lib/pipeline/referral-flow";
@@ -873,7 +872,7 @@ function toWorkItem(
     && (normalizedOwner === "Unassigned" || !referral.ownerId?.trim())
       ? "intake_unassigned"
       : storedWorkflowStatus;
-  const board = getReferralBoardState(referral, context, progress.state);
+  const board = progress.board;
   const flowState = workflowStatus === "admitted" && board.stage === null ? "complete" : referralFlowStateForWorkspaceFocus(progress.state.focus);
   const assignmentDeadlineApplies = [
     "intake_unassigned",

@@ -174,7 +174,7 @@ function WorkspaceStatus({ referral, progress }: { referral: Referral; progress:
     : openDocuments > 0 ? `${openDocuments} ${openDocuments === 1 ? "document" : "documents"} needed` : null;
   const outcome = getWorkspaceAdmissionOutcome(referral);
   return <span data-workspace-status data-state={outcome.evidence === "assumed" ? "unconfirmed" : outcome.status} data-phase={progress.phase} className={styles.status}>
-    <strong>{getWorkspaceWorkflowLabel(referral)}</strong>
+    <strong>{progress.board?.detail ?? getWorkspaceWorkflowLabel(referral)}</strong>
     {detail ? <span className="mt-1 block text-meta text-ink-muted">{detail}</span> : null}
   </span>;
 }

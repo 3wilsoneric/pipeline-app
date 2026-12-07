@@ -57,7 +57,7 @@ import { usePhoneAssessment } from "./use-phone-layout";
 import { ClientNotesButton } from "@/components/pipeline/ClientNotes";
 import workspaceFolderStyles from "./ReferralWorkspaceFolder.module.css";
 import intakeFormStyles from "./ReferralIntakeForm.module.css";
-import type { AssessmentListResponse, PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
+import { assessmentProgressLabel, type AssessmentListResponse, type PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
 import { hasActiveAssessmentSchedule } from "@/components/pipeline/assessment-workspace-state";
 import DeleteWorkspaceDialog from "@/components/pipeline/DeleteWorkspaceDialog";
 import ActionDetailDialog from "@/components/pipeline/ActionDetailDialog";
@@ -3637,18 +3637,20 @@ type StepDetails = Partial<Record<string, StepDetail>>;
 
 // Dates describe recorded events, never completion inferred from the page being viewed.
 function workspaceStepDetails(referral: Referral | null, assessment: {
-  assessmentId?: string; signedAt?: string | null; startedAt?: string | null;
+  assessmentId?: string; status?: string; signedAt?: string | null; startedAt?: string | null;
   scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"];
 }): StepDetails {
   if (!referral) return {};
   const decision = referral.admissionDecision;
   const plannedDate = getPlannedAdmissionDate(referral);
   const status = assumedAdmissionDate(referral) ? "admitted" : referral.workflowStatus;
+  const recommendation = referral.assessmentRecommendation;
+  const underReview = recommendation && recommendation.assessmentId === assessment.assessmentId && referral.assessmentReview?.status !== "changes_requested";
   const details: StepDetails = {
     3: { label: workflowStatusLabels.ready_to_schedule, date: referral.createdAt },
     workflow: decision
       ? { label: workflowStatusLabels[decision.outcome], date: decision.decidedAt, neutral: decision.outcome === "declined" }
-      : { label: status && ["recommendation_submitted", "changes_requested", "decision_pending"].includes(status) ? workflowStatusLabels[status] : "Decision not recorded" },
+      : { label: underReview || status === "decision_pending" ? "Under review" : status && ["recommendation_submitted", "changes_requested"].includes(status) ? workflowStatusLabels[status] : "Decision not recorded" },
     email: referral.placementCancellation
       ? { label: "Did not move in", date: referral.placementCancellation.cancelledAt, neutral: true }
       : status === "admitted"
@@ -3671,13 +3673,13 @@ function workspaceStepDetails(referral: Referral | null, assessment: {
 type StepState = "done" | "active" | "todo";
 type StepProgress = Partial<Record<string, StepState>>;
 
-// Visual progress uses the assessment's signature independently of the referral's decision status.
-function workspaceStepProgress(status: Referral["workflowStatus"], assessment: { assessmentId?: string; signedAt?: string | null }): StepProgress {
+// Assessment progress follows its own recorded completion, not the referral outcome.
+function workspaceStepProgress(status: Referral["workflowStatus"], assessment: { assessmentId?: string; status?: string; scheduleStatus?: PipelineAssessmentRecord["schedule_status"]; signedAt?: string | null }): StepProgress {
   const decisionDone = ["approved_for_placement", "accepted", "admitted", "declined", "closed"];
   const decisionActive = ["recommendation_submitted", "changes_requested", "decision_pending"];
   const finishDone = ["admitted", "closed"];
   const state = (done: string[], active: string[]): StepState => status && done.includes(status) ? "done" : status && active.includes(status) ? "active" : "todo";
-  return { 2: assessment.signedAt ? "done" : assessment.assessmentId ? "active" : "todo", workflow: state(decisionDone, decisionActive), email: state(finishDone, ["approved_for_placement", "accepted"]) };
+  return { 2: assessment.signedAt || assessment.status === "complete" || assessment.scheduleStatus === "completed" ? "done" : assessment.assessmentId ? "active" : "todo", workflow: state(decisionDone, decisionActive), email: state(finishDone, ["approved_for_placement", "accepted"]) };
 }
 
 function WorkspaceSaveStatus({ status, error, createdWorkspaceId, referralId, hasReferral, saving, dirtyCount, queuedFileCount, onRetry, retryLabel = "Retry saving" }: {
@@ -3861,9 +3863,10 @@ function ChartCompletionRail({
 }
 
 function assessmentRailAction(
-  summary: { signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] },
+  summary: { status?: string; signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] },
 ) {
   return assessmentOpenLabel({
+    status: summary.status,
     signed_at: summary.signedAt ?? null,
     started_at: summary.startedAt ?? null,
     scheduled_start_at: summary.scheduledStartAt ?? null,
@@ -3871,10 +3874,8 @@ function assessmentRailAction(
   });
 }
 
-function assessmentRailStatus(summary: { signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] }) {
-  if (summary.signedAt) return "Signed";
-  if (summary.startedAt) return "In progress";
-  return hasActiveAssessmentSchedule({ scheduled_start_at: summary.scheduledStartAt, schedule_status: summary.scheduleStatus }) ? "Scheduled" : "Not scheduled";
+function assessmentRailStatus(summary: { status?: string; signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] }) {
+  return assessmentProgressLabel({ status: summary.status, signed_at: summary.signedAt, started_at: summary.startedAt, scheduled_start_at: summary.scheduledStartAt, schedule_status: summary.scheduleStatus });
 }
 
 function ChartStatusRow({ label, value }: { label: string; value: string }) {

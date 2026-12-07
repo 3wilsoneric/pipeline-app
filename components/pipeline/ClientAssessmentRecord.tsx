@@ -1,4 +1,4 @@
-import type { PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
+import { assessmentProgressLabel, type PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
 import { assessmentToolFieldDefinitions, type AssessmentToolFieldKey } from "@/lib/assessment/assessment-tool-schema";
 import { assessmentInterviewOptionLabel, assessmentInterviewSections, assessmentInterviewQuestions, isAssessmentQuestionVisible } from "@/lib/assessment/assessment-interview-schema";
 import { ChartFacts } from "@/components/pipeline/ClientMedicalChart";
@@ -17,7 +17,7 @@ export default function ClientAssessmentRecord({ assessment, onEditField, collap
   const Heading = collapsible ? "summary" : "header";
   const heading = <Heading className={`flex flex-wrap items-baseline justify-between gap-2 border-b border-[#d4dcd8] bg-[#f5f7f6] px-5 py-4 sm:px-7${collapsible ? " cursor-pointer list-none [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus" : ""}`}>
     <h2 className="text-[19px] font-bold text-[#23362f]">{collapsible ? <ChevronDown size={18} aria-hidden="true" className="mr-2 inline align-[-3px] text-ink-muted transition-transform [details:not([open])_&]:-rotate-90" /> : null}Assessment{assessment.assessment_date ? ` · ${formatProfileDate(assessment.assessment_date)}` : ""}</h2>
-    <span className={`text-[13px] font-semibold ${signed ? "text-[#12765f]" : "text-[#865e20]"}`}>{signed ? "Signed" : "In progress, not signed"}</span>
+    <span className={`text-[13px] font-semibold ${signed ? "text-[#12765f]" : "text-[#865e20]"}`}>{assessmentProgressLabel(assessment)}</span>
   </Heading>;
   const body = <>
     {assessmentInterviewSections.map((section) => {

@@ -5,7 +5,7 @@ test.skip(process.env.PIPELINE_DESKTOP_E2E !== "true", "Requires isolated recent
 
 for (const width of [1440, 390]) test(`Under review survives an answer save and Home reload at ${width}px`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 900 });
-  const { referral, assessment, read } = await openAssessmentFixture(page, { mode: "interview", section: "diagnosis_clinical" });
+  const { referral, assessment, read } = await openAssessmentFixture(page, { mode: "interview", section: "diagnosis_clinical", name: `Synthetic Review ${width > 1000 ? "Desktop" : "Mobile"}` });
   const workspace = `/?view=referrals&screen=packet&referralId=${referral.id}`;
   await page.goto(`${workspace}&workspaceView=workflow`);
   const decision = page.getByRole("region", { name: "Admission decision", exact: true });
@@ -29,5 +29,9 @@ for (const width of [1440, 390]) test(`Under review survives an answer save and 
   await expect(card).not.toContainText("Assessment underway");
   await page.reload();
   await expect(card).toContainText("Under review");
+  await page.goto("/?view=referrals");
+  await expect(page.getByRole("button", { name: `Open ${referral.name} referral workspace`, exact: true })).toContainText("Under review");
+  await page.goto(`${workspace}&workspaceView=workflow`);
+  await expect(decision.getByRole("region", { name: "Recommendation on file" })).toContainText("Under review");
   await page.screenshot({ path: info.outputPath(`under-review-${width}.png`) });
 });

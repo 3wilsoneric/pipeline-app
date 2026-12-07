@@ -5,7 +5,7 @@ import { resolveReferralWorkflowStatus } from "./workflow-status";
 import { getAssessmentToolCoverage } from "../assessment/assessment-tool-schema";
 import type { PipelineWorkspaceLocation } from "./work-continuity";
 import { isDocumentRequirementType } from "./document-requirements";
-import { getWorkspaceAdmissionOutcome } from "./workspace-presentation";
+import { getWorkspaceAdmissionOutcome, getWorkspaceWorkflowLabel } from "./workspace-presentation";
 import { assumedAdmissionDate } from "./admission-lifecycle";
 import { DUE_AWAITING_CENSUS_LABEL } from "./admission-confirmation";
 
@@ -47,7 +47,8 @@ export function getReferralBoardState(
   state: WorkspaceStateProjection = getWorkspaceState(referral, context),
 ): ReferralBoardState {
   if (referral.placementCancellation) return boardCard(null, getWorkspaceAdmissionOutcome(referral).label, "Review cancellation", "workflow");
-  if (state.lifecycle !== "active" || referral.workflowStatus === "closed") {
+  if (state.lifecycle !== "active") return boardCard(null, getWorkspaceWorkflowLabel(referral), "Open workspace", "chart");
+  if (referral.workflowStatus === "closed") {
     return boardCard(null, "Closed", "Open workspace", "chart");
   }
   // A new assessment reopens current work without discarding the earlier admission.
@@ -74,8 +75,8 @@ function decisionBoardState(referral: Referral, context: WorkflowContext, state:
 }
 
 function acceptedBoardState(referral: Referral, context: WorkflowContext, state: WorkspaceStateProjection): ReferralBoardState {
-  if (state.assessment === "ready_to_sign") return { ...boardCard("decision", "Accept", "Review and sign the assessment", "assessment"), location: { view: "assessment", assessmentMode: "review" } };
-  if (state.assessment !== "signed") return boardCard("decision", "Accept", "Complete the assessment", "assessment");
+  if (state.assessment === "ready_to_sign") return { ...boardCard("decision", "Accepted", "Review and sign the assessment", "assessment"), location: { view: "assessment", assessmentMode: "review" } };
+  if (state.assessment !== "signed") return boardCard("decision", "Accepted", "Complete the assessment", "assessment");
   const outstanding = (context.requirements ?? referral.requirements ?? [])
     .filter((requirement) => ["admission_decision", "move_in"].includes(requirement.requiredFor) && !isRequirementResolved(requirement))
     .sort((left, right) => Number(right.blocker) - Number(left.blocker)
@@ -83,22 +84,27 @@ function acceptedBoardState(referral: Referral, context: WorkflowContext, state:
       || Number(left.requiredFor !== "admission_decision") - Number(right.requiredFor !== "admission_decision"));
   if (outstanding.length > 0) {
     const nextItems = outstanding.slice(0, 3).map((requirement) => requirement.label.trim()).filter(Boolean).join(", ");
-    return boardCard("decision", "Accept", nextItems || "Review admission requirements", isDocumentRequirementType(outstanding[0].type) ? "files" : "workflow");
+    return boardCard("decision", "Accepted", nextItems || "Review admission requirements", isDocumentRequirementType(outstanding[0].type) ? "files" : "workflow");
   }
   return boardCard("decision", "Awaiting admit", "Record admission", "workflow");
 }
 
 function assessmentBoardState(referral: Referral, context: WorkflowContext, state: WorkspaceStateProjection): ReferralBoardState {
+  const review = context.review ?? referral.assessmentReview;
+  if (review?.status === "changes_requested" && (!context.assessmentId || !review.assessmentId || review.assessmentId === context.assessmentId || review.successorAssessmentId === context.assessmentId)) {
+    return boardCard("in_progress", "Changes requested", "Continue assessment", "assessment");
+  }
   // The saved recommendation is authoritative even when an older answer save
   // left the denormalized referral status behind. Do not carry it into a new assessment.
   const recommendation = context.recommendation ?? referral.assessmentRecommendation;
   const pendingDecision = recommendation
     ? !context.assessmentId || recommendation.assessmentId === context.assessmentId
     : ["recommendation_submitted", "decision_pending"].includes(referral.workflowStatus ?? "");
-  if (pendingDecision && (context.review ?? referral.assessmentReview)?.status !== "changes_requested") {
+  if (pendingDecision) {
     return boardCard("decision", "Under review", "Record decision", "workflow");
   }
   if (state.assessment === "signed") return boardCard("decision", "Under review", "Record decision", "workflow");
+  if (context.assessmentScheduleStatus === "completed") return boardCard("decision", "Interview complete", "Record decision", "workflow");
   if (state.assessment === "ready_to_sign") return { ...boardCard("in_progress", "Ready to sign", "Review and sign the assessment", "assessment"), location: { view: "assessment", assessmentMode: "review" } };
   if (["in_progress", "waiting_for_information"].includes(state.assessment)) return boardCard("in_progress", "Assessment underway", "Continue assessment", "assessment");
   if (state.assessment === "scheduled") return boardCard("in_progress", "Assessment scheduled", "Prepare assessment", "assessment");

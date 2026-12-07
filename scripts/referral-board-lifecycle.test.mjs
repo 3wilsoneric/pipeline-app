@@ -77,7 +77,7 @@ test("a saved review recommendation outranks stale assessment progress without c
 
 test("acceptance needs signing and admission requirements, not later profile reconciliation", () => {
   const requirement = { id: "test", type: "signed_admission_agreement", label: "Admission agreement", nextStep: "Attach admission agreement", requiredFor: "move_in", status: "needed" };
-  assert.equal(board(referral, { decision: accepted }).detail, "Accept");
+  assert.equal(board(referral, { decision: accepted }).detail, "Accepted");
   assert.equal(board(referral, { ...signed, decision: accepted, requirements: [requirement] }).stage, "decision");
   assert.equal(board(referral, { ...signed, decision: accepted, requirements: [requirement] }).location.view, "files");
   for (const status of ["received", "reviewed", "waived", "not_applicable"]) {

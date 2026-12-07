@@ -12,10 +12,12 @@ export async function openAssessmentFixture(page: Page, options: {
   mode: "prepare" | "schedule" | "interview";
   section?: string;
   stage?: string;
+  name?: string;
 }) {
   const owner = await activeOperationalAssessor(page.request);
   const sample = buildTrainingAssessment(options.mode);
   const referral = await createOperationalReferral(page.request, "assessmentCoordinator", {
+    ...(options.name ? { name: options.name } : {}),
     owner: owner.display_name, dob: sample.date_of_birth,
     phone: "555-0100", email: "synthetic@example.invalid",
     source: sample.current_location, currentMedications: sample.medications_at_intake.join("; "),
