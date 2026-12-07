@@ -17,7 +17,9 @@ Product change based on `c641b507727d63fb12656a4f53e8b013989b7887`, September 13
 
 Home, the self-loading switcher, Calendar, Workspaces/files, Clients, client charts, typed and preset search, Reports and supervisor exceptions subscribe. Their existing cancellation owners supersede old reads. Applied report filters, calendar controls and assessment editors are preserved. Private recovery drafts, navigation bookkeeping, failed mutations and report exports do not publish saved-data refreshes. Session invalidation must not notify readers during authentication renewal.
 
-This is same-browser notification, not server push. Other users/devices and backend jobs use existing focus/poll refresh; the visible Home/switcher fallback is 30 seconds. Add a server revision notification only when immediate cross-device propagation is required. Signed assessment evidence and approved version-pinned summaries are deliberately not rewritten by later intake edits.
+Saved status changes from other users/devices and backend jobs now invalidate the same readers through one protected `/api/referrals/changes` check per visible tab, every three seconds. The response contains only referral and assessment revision numbers (completion can leave the referral workflow value unchanged); records are reloaded through each user’s authorized scope. Hidden/offline tabs stop checking and catch up on visibility, focus or reconnect. Existing per-screen polls remain recovery fallbacks if a notification succeeds but a record reload fails. Signed assessment evidence and approved version-pinned summaries are deliberately not rewritten by later intake edits.
+
+This uses bounded polling, not subsecond server push. Revisit server-pushed revisions if subsecond delivery becomes a requirement or measured revision-read load grows beyond the visible-session budget. The executable cross-device case uses separate browser contexts and different effective users, disables per-screen interval fallbacks, and checks interview completion, review and acceptance on phone Home, Workspaces and the chart without reload.
 
 ## Bounded evidence
 

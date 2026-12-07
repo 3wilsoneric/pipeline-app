@@ -111,6 +111,103 @@ assert.equal(writer.notifications(), 1, "session invalidation must not cancel it
 writer.unsubscribe(); reader.unsubscribe();
 checks.push("successful saves refresh local and other-tab readers without PHI, echoes, draft/export chatter or failed-save publication");
 
+// Separate devices have no shared BroadcastChannel. The server revision alone
+// must refresh readers, without polling hidden/offline pages or overlapping reads.
+const watchTimers = new Map();
+let watchTimerId = 0;
+const watchWindow = Object.assign(new EventTarget(), {
+  setTimeout: (callback, delay) => { watchTimers.set(++watchTimerId, { callback, delay }); return watchTimerId; },
+  clearTimeout: id => watchTimers.delete(id),
+});
+const watchDocument = Object.assign(new EventTarget(), { visibilityState: "visible" });
+const watchNavigator = { onLine: true };
+let subscribeWatch;
+let watchNotifications = 0;
+let sequence = 1;
+let assessmentSequence = 1;
+let revisionReads = 0;
+let revisionResponse;
+let responseStatus = 200;
+const watchApi = load("lib/auth/authenticated-fetch.ts", {
+  react: { useSyncExternalStore: subscribe => { subscribeWatch = subscribe; } },
+  "@/lib/auth/entra-client": { pipelineAuthRequired: false },
+  "@/lib/auth/browser-session": { clearPipelineBrowserSessionCache() {}, pipelinePageHeaders: () => ({}), acceptWorkshopResetResponse() {} },
+  "@/lib/auth/post-login-path": {},
+  "@/lib/pipeline/base-path": { toPipelinePath: path => path },
+}, {
+  window: watchWindow, document: watchDocument, navigator: watchNavigator,
+  fetch: async (url, init) => {
+    assert.equal(init.credentials, "same-origin");
+    assert.equal(init.cache, "no-store");
+    assert.match(url, /^\/api\/referrals\/changes\?after=\d+$/);
+    revisionReads += 1;
+    return revisionResponse ? await revisionResponse : Response.json({ sequence, assessment_sequence: assessmentSequence }, { status: responseStatus });
+  },
+});
+const settleWatch = () => new Promise(resolve => setImmediate(resolve));
+const tickWatch = async () => {
+  const [id, timer] = [...watchTimers].find(([, timer]) => timer.delay === 3_000) ?? [];
+  assert.ok(timer, "the visible reader schedules a bounded revision check");
+  watchTimers.delete(id);
+  await timer.callback();
+};
+watchApi.usePipelineDataGeneration();
+const stopWatchOne = subscribeWatch(() => { watchNotifications += 1; });
+const stopWatchTwo = subscribeWatch(() => {});
+await settleWatch();
+assert.equal(revisionReads, 1, "all consumers share one revision watcher");
+assert.equal(watchNotifications, 1, "first read covers a save racing page load");
+await tickWatch();
+assert.equal(watchNotifications, 1, "unchanged revisions do not reload data");
+sequence = 2;
+await tickWatch();
+assert.equal(watchNotifications, 2, "a save on another device refreshes readers");
+assessmentSequence += 1;
+await tickWatch();
+assert.equal(watchNotifications, 3, "assessment-only saves refresh even when referral workflow is unchanged");
+watchDocument.visibilityState = "hidden";
+watchDocument.dispatchEvent(new Event("visibilitychange"));
+assert.equal(watchTimers.size, 0, "background pages do not poll");
+sequence = 3;
+watchDocument.visibilityState = "visible";
+watchDocument.dispatchEvent(new Event("visibilitychange"));
+await settleWatch();
+assert.equal(watchNotifications, 4, "unlocking catches up immediately");
+watchNavigator.onLine = false;
+watchWindow.dispatchEvent(new Event("offline"));
+assert.equal(watchTimers.size, 0);
+sequence = 4;
+watchNavigator.onLine = true;
+watchWindow.dispatchEvent(new Event("online"));
+await settleWatch();
+assert.equal(watchNotifications, 5, "reconnecting catches up immediately");
+responseStatus = 403;
+await tickWatch();
+assert.equal(watchNotifications, 5, "failed reads leave the displayed data alone");
+responseStatus = 200;
+sequence = "5";
+await tickWatch();
+assert.equal(watchNotifications, 5, "invalid revisions cannot trigger a refresh");
+sequence = 0;
+await tickWatch();
+assert.equal(watchNotifications, 6, "store restoration also invalidates the old projection");
+watchApi.clearPipelineClientSessionCache();
+await tickWatch();
+assert.equal(watchNotifications, 7, "account changes establish a new baseline");
+let releaseRevision;
+revisionResponse = new Promise(resolve => { releaseRevision = resolve; });
+watchWindow.dispatchEvent(new Event("focus"));
+const readsBeforeFocus = revisionReads;
+watchWindow.dispatchEvent(new Event("focus"));
+assert.equal(revisionReads, readsBeforeFocus, "focus never starts an overlapping request");
+stopWatchOne();
+stopWatchTwo();
+releaseRevision(Response.json({ sequence: 20 }));
+await settleWatch();
+assert.equal(watchNotifications, 7, "unmounted readers ignore late responses");
+assert.equal(watchTimers.size, 0, "last unsubscribe releases the timer and pending read");
+checks.push("cross-device refresh shares one protected revision watcher, pauses in background/offline, catches up on return, and rejects late/invalid reads");
+
 let finish;
 respond = () => new Promise((resolve) => { calls += 1; finish = resolve; });
 const before = calls;

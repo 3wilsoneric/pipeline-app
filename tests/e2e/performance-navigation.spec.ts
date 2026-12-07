@@ -83,6 +83,7 @@ test.describe("Pipeline warm navigation and bounded reads", () => {
     await expect(unchangedResponse.json()).resolves.toEqual({
       changed: false,
       sequence: list.revision,
+      assessment_sequence: expect.any(Number),
     });
 
     const invalidResponse = await request.get("/api/referrals/changes?after=not-a-sequence");
