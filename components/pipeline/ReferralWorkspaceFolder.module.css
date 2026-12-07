@@ -524,7 +524,6 @@
        "Client files" card; the upload area keeps its heading; the rail's Next pill steps aside on the Chart
        when the page's own button already leads to the next step. */
     .verticalFlow [data-testid="profile-workspace"] section[aria-labelledby="client-files-heading"] { display: none; }
-    .verticalFlow [data-guide-target="initial-packet-upload"] > span:nth-child(2) > span, .verticalFlow [data-guide-target="initial-packet-upload"] > span:last-child { display: none; }
     .verticalFlow:has([data-step-home="true"][aria-current="page"]):has([data-assessment-primary-action] button) .nextStepBar { display: none; }
     .verticalFlow article[aria-label="Referral chart"] > header button { color: var(--color-ink-2); }
     /* Single-sheet steps (Decision, Finish & send): the page is one white card. */
