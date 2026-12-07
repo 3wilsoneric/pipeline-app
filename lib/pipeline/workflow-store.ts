@@ -1108,6 +1108,13 @@ async function recordPostgresRecommendation(
     if (existing[0]) return { ok: true, record: mapRecommendation(existing[0]), referral: fallback };
     throw new MutationReplayConflictError();
   }
+  // Match assessment autosave's lock order: assessment, then referral.
+  const assessmentRows = await tx<{ assessment_id: string; assessor_id: string | null; signed_at: Date | string | null; version: number }[]>`
+    select assessment_id, assessor_id, signed_at, version
+    from pipeline.assessments
+    where assessment_id = ${input.assessmentId} and referral_id = ${referralId}
+    for update
+  `;
   const referralRows = await tx<{ version: number; workflow_status: NonNullable<Referral["workflowStatus"]>; data: unknown; section_versions: unknown }[]>`
     select version, workflow_status, data, section_versions
     from pipeline.referrals
@@ -1120,12 +1127,6 @@ async function recordPostgresRecommendation(
     || normalizeReferralSectionVersions(referralRow.section_versions).decision !== expectedDecisionVersion) {
     return { ok: false, conflict: true, referral: fallback };
   }
-  const assessmentRows = await tx<{ assessment_id: string; assessor_id: string | null; signed_at: Date | string | null; version: number }[]>`
-    select assessment_id, assessor_id, signed_at, version
-    from pipeline.assessments
-    where assessment_id = ${input.assessmentId} and referral_id = ${referralId}
-    for update
-  `;
   const assessment = assessmentRows[0];
   if (!assessment) {
     return {

@@ -603,8 +603,8 @@ check("packet context and interview answers have explicit ownership", assessment
 check("schedule exposes Zoom instead of a generic video meeting method", lifecycle.validateAssessmentScheduleCommand({ if_match: 1, schedule: { status: "scheduled", start_at: "2026-08-25T09:00:00-07:00", duration_minutes: 60, method: "zoom", location: "https://zoom.us/j/123" } }).ok && assessmentWorkspace.includes('<option value="zoom">Zoom</option>') && !assessmentWorkspace.includes('<option value="video">Video</option>'));
 check("new referral saves do not write the legacy interview duplicate", !referralCanvasPersistence.includes('interview: fields.interview'));
 check("assessment suggestions support field-level accept and reject", assessmentWorkspace.includes("reviewExtractedField") && assessmentWorkspace.includes('review_extraction: [{ field, action }]'));
-check("field writing format stays embedded beside the canonical assessment field", assessmentWorkspace.includes("AssessmentFieldWritingGuidePanel")
-  && assessmentWorkspace.includes("Use this order") && assessmentWorkspace.includes("Example format"));
+check("assessment fields omit the retired Language Lab controls", !assessmentWorkspace.includes("AssessmentFieldWritingGuidePanel")
+  && !assessmentWorkspace.includes("Language Lab") && !read("components/pipeline/GuidedAssessmentInterview.tsx").includes("AssessmentFieldWritingGuidePanel"));
 check("the interview has no redundant generic assessment-notes question", !assessmentInterviewSchema.includes('q("assessment_notes"'));
 check("embedded guidance has no provider or review request path", !/Claude|Anthropic|AI review|note-coach/.test(assessmentWorkspace)
   && !/fetch|provider|model/i.test(read("lib/assessment/assessment-narrative-guide.ts"))

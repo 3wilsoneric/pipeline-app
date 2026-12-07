@@ -269,43 +269,40 @@
 .handoffDocument .addressRow { grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; margin-inline: 24px; gap: 12px; }
 .handoffDocument .addressRow .textButton { font-size: var(--text-label); padding-inline: 4px; }
 .handoffDocument .messageBody { background: transparent; }
-.handoffTools { min-width: 0; color: var(--color-ink); }
-.handoffTools :is(.packetReview, .reviewContent) { padding: 0; }
-.handoffTools .reviewDisclosure { border: 0; margin-top: 12px; }
-.handoffTools .reviewDisclosure > summary { padding: 12px 0; font-size: var(--text-label); }
-.handoffTools .reviewDisclosure > summary span { flex-basis: 100%; font-size: var(--text-meta); }
-.handoffTools .packetReview > p { margin: 8px 0 16px; font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
-.handoffTools .attachmentHeading h3 { font-size: var(--text-value); line-height: var(--text-value--line-height); }
-.handoffTools .attachmentHeading > span { font-size: var(--text-meta); }
-.handoffTools .attachmentList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; border: 0; }
-.handoffTools .packetFile { height: 100%; padding: 8px; border: 1px dashed var(--color-folder-edge); border-radius: var(--radius-paper); background: transparent; transition: background var(--motion-state), box-shadow var(--motion-state); }
-.handoffTools .packetFile:has(input:is(:checked, :indeterminate)) { border-style: solid; background: var(--color-paper); box-shadow: var(--shadow-file); }
-.handoffTools .packetReview .attachment { gap: 8px; background: transparent; }
-.handoffTools .packetReview .attachment > svg { color: var(--color-slate); }
-.handoffTools .packetReview .attachment strong { font-size: var(--text-label); line-height: var(--text-label--line-height); }
-.handoffTools .packetReview > .textButton { margin: 8px 0 0; padding-inline: 0; font-size: var(--text-label); }
+.handoffWorkspace .packetReview { padding: 0 0 20px; border-bottom: 1px solid var(--color-control-border); }
+.attachmentHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 16px; }
+.attachmentHeader .attachmentHeading { display: grid; gap: 4px; }
+.attachmentHeader h3 { display: flex; align-items: center; gap: 8px; font-size: var(--text-section); color: var(--color-ink); }
+.handoffWorkspace .attachmentList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 12px; border: 0; padding: 0; margin: 0; }
+.handoffWorkspace .packetFile { display: flex; flex-wrap: wrap; align-items: center; height: 100%; padding: 8px; border: 1px solid var(--color-control-border); border-radius: var(--radius-paper); background: var(--color-paper); }
+.handoffWorkspace .packetFile:has(input:is(:checked, :indeterminate)) { border-color: var(--color-night); box-shadow: inset 0 0 0 1px var(--color-night); }
+.handoffWorkspace .packetSelect { display: flex; justify-content: flex-start; gap: 12px; flex: 1; width: auto; min-width: 0; padding: 8px; text-align: left; }
+.packetSelect > input, .packetSelect > svg { flex: none; }
+.packetTitle { min-width: 0; }
+.packetTitle strong { display: block; overflow-wrap: anywhere; font-size: var(--text-value); line-height: var(--text-value--line-height); font-weight: var(--text-label--font-weight); }
+.packetTitle small { display: block; color: var(--color-ink-muted); font-size: var(--text-label); line-height: var(--text-label--line-height); }
+.packetOpen { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: var(--spacing-control); padding: 8px 12px; border-radius: var(--radius-input); color: var(--color-link); font-size: var(--text-value); }
+.packetOpen:focus-visible { outline: 2px solid var(--color-focus); }
+.packetOpen:hover { background: var(--color-sheet); }
+.handoffWorkspace .packetGroup { flex-basis: 100%; margin: 0; padding: 0 8px 8px; list-style: none; }
+.handoffWorkspace .packetGroup a { display: flex; gap: 8px; min-height: var(--spacing-control); align-items: center; overflow-wrap: anywhere; color: var(--color-link); }
+.handoffWorkspace .packetGroup svg { flex: none; }
 .composeScroll > .demoNotice { width: fit-content; margin: 0 0 8px; padding: 4px 8px; border: 0; border-radius: var(--radius-chip); font-size: var(--text-meta); }
-@container (min-width: 920px) {
-  .handoffWorkspace { grid-template-columns: minmax(0, 1fr) 240px; }
-  .handoffDocument { grid-column: 1; grid-row: 1; }
-  .handoffTools { grid-column: 2; grid-row: 1; position: sticky; top: 12px; }
-}
 @container (max-width: 640px) {
   .composeEnvelope { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 12px 16px; }
   .handoffDate.reviewContent { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
   .handoffWorkspace { padding: 16px 8px; gap: 20px; }
-  .handoffTools { padding-inline: 8px; }
   .handoffDocument .addressRow { margin-inline: 16px; grid-template-columns: 56px minmax(0, 1fr); }
   .handoffDocument .subjectRow .textButton { grid-column: 2; justify-self: start; padding: 0; }
 }
 @container (max-width: 380px) {
   .handoffDate.reviewContent { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { .handoffTools .packetFile { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .handoffWorkspace .packetFile { transition: none; } }
 
 .reviewToolbar { gap: 12px 24px; }
 .reviewToolbar .confirmation { flex: 1; min-width: 0; align-items: center; }
-.reviewToolbar .confirmation strong { font-size: var(--text-label); margin: 0; }
+.reviewToolbar .confirmation > span { font-size: var(--text-value); line-height: var(--text-value--line-height); }
 .reviewToolbar .confirmation span span { font-size: var(--text-meta); line-height: var(--text-meta--line-height); }
 @media (max-width: 639px) {
   .reviewToolbar { flex-wrap: wrap; padding: 12px 16px max(12px, env(safe-area-inset-bottom)); }

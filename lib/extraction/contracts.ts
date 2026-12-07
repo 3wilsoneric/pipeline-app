@@ -35,6 +35,7 @@ export type DocumentCategory = (typeof documentCategories)[number];
 export type UploadFileDescriptor = {
   file_id: string;
   filename: string;
+  original_filename?: string;
   content_type: string;
   size: number;
   sha256?: string;
@@ -324,6 +325,9 @@ export function validateCreateUploadUrlRequest(
 
     if (file.file_id.length > 128 || file.filename.length > 240) {
       return invalid("File ids and names must stay within safe length limits.");
+    }
+    if (file.original_filename !== undefined && (!isNonEmptyString(file.original_filename) || file.original_filename.length > 240 || /[\u0000-\u001f\u007f/\\]/u.test(file.original_filename))) {
+      return invalid("The original filename must be a safe name of up to 240 characters.");
     }
 
     if (fileIds.has(file.file_id)) {

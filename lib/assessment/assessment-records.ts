@@ -1,4 +1,5 @@
 import type { MutationReplayRequest } from "@/lib/persistence/mutation-replay";
+import type { Referral } from "@/lib/pipeline/referral-types";
 import type {
   AssessmentFieldProvenance,
   AssessmentToolData,
@@ -192,4 +193,26 @@ export function preserveCanonicalClientId(
 
 export function isAssessmentFinalized(assessment: Pick<PipelineAssessmentRecord, "signed_at" | "meet_client_sent_at"> | null | undefined) {
   return Boolean(assessment?.signed_at && assessment.meet_client_sent_at);
+}
+
+/** A prior assessment's review must never describe a newer interview. */
+export function assessmentReviewLabel(referral: Pick<Referral, "assessmentRecommendation" | "assessmentReview" | "workflowStatus">, assessmentId?: string | null) {
+  const review = referral.assessmentReview;
+  if (review?.status === "changes_requested" && (!assessmentId || !review.assessmentId || review.assessmentId === assessmentId || review.successorAssessmentId === assessmentId)) return "Changes requested";
+  const recommendation = referral.assessmentRecommendation;
+  const pending = recommendation ? !assessmentId || recommendation.assessmentId === assessmentId : ["recommendation_submitted", "decision_pending"].includes(referral.workflowStatus ?? "");
+  if (pending) return "Under review";
+  return !review && !recommendation && referral.workflowStatus === "changes_requested" ? "Changes requested" : undefined;
+}
+
+/** Recorded progress, separate from the referral decision and chart signature. */
+export function assessmentProgressLabel(assessment: Partial<Pick<PipelineAssessmentRecord, "assessment_id" | "signed_at" | "started_at" | "schedule_status" | "scheduled_start_at">> & { status?: string | null }, referral?: Pick<Referral, "assessmentRecommendation" | "assessmentReview" | "workflowStatus"> | null) {
+  if (assessment.signed_at) return "Signed";
+  if (assessment.schedule_status === "completed") return "Interview complete";
+  const review = referral && assessmentReviewLabel(referral, assessment.assessment_id);
+  if (review) return review;
+  if (assessment.status === "complete") return "Ready to sign";
+  if (assessment.started_at) return "In progress";
+  if (assessment.scheduled_start_at && ["scheduled", "rescheduled"].includes(assessment.schedule_status ?? "")) return "Scheduled";
+  return "Not scheduled";
 }

@@ -31,6 +31,7 @@ export type DocumentPreviewPage = {
 export type DocumentFileMetadata = {
   document_id: string;
   file_name: string;
+  original_file_name?: string;
   category: string;
   content_type: string;
   byte_size: number;
@@ -63,6 +64,7 @@ export async function getDocumentFileMetadata(
   const rows = await sql<{
     document_id: string;
     file_name: string;
+    original_file_name: string | null;
     category: string;
     content_type: string;
     byte_size: number | string;
@@ -73,7 +75,7 @@ export async function getDocumentFileMetadata(
     uploaded_at: Date | string;
     updated_at: Date | string;
   }[]>`
-    select document_id::text, file_name, category, content_type, byte_size,
+    select document_id::text, file_name, original_file_name, category, content_type, byte_size,
       processing_status, preview_status, malware_scan_status, page_count,
       uploaded_at, updated_at
     from pipeline.documents
@@ -99,6 +101,7 @@ export async function getDocumentFileMetadata(
   return {
     document_id: row.document_id,
     file_name: row.file_name,
+    ...(row.original_file_name ? { original_file_name: row.original_file_name } : {}),
     category: row.category,
     content_type: row.content_type,
     byte_size: Number(row.byte_size),

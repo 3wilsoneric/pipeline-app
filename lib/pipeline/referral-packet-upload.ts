@@ -1,4 +1,5 @@
 import type { Referral } from "@/lib/pipeline/referral-types";
+import type { TitledReferralFile } from "./referral-document-labels";
 import { fetchPipelineJson, PipelineApiError } from "@/lib/auth/authenticated-fetch";
 import {
   allowedUploadContentTypes,
@@ -94,7 +95,8 @@ async function uploadFileOnce(referral: Referral, file: File, sha256: string, ca
     throw new Error("Files in this imported chart are read-only. Add new files to the current referral.");
   }
   // Stable across retries/reloads, but never deduplicated across referrals or file roles.
-  const key = JSON.stringify(["pipeline-file-v1", referral.id, sha256, file.name, file.size, getPacketContentType(file), category, processingIntent ?? "extract_referral"]);
+  const originalFilename = (file as TitledReferralFile).originalFilename;
+  const key = JSON.stringify(["pipeline-file-v1", referral.id, sha256, file.name, file.size, getPacketContentType(file), category, processingIntent ?? "extract_referral", ...(originalFilename ? [originalFilename] : [])]);
   const existing = activeUploads.get(key);
   if (existing) return existing;
   const operation = uploadIdentity(key).then((packetId) => writeUpload(referral, file, sha256, category, packetId, processingIntent));
@@ -160,6 +162,7 @@ async function reserveUpload(
       files: [{
         file_id: fileId,
         filename: file.name,
+        ...((file as TitledReferralFile).originalFilename ? { original_filename: (file as TitledReferralFile).originalFilename } : {}),
         content_type: getPacketContentType(file),
         size: file.size,
         sha256,

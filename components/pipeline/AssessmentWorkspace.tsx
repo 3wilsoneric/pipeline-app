@@ -24,6 +24,7 @@ import {
 import {
   fetchCurrentPipelineUser,
   fetchPipelineJson,
+  usePipelineDataGeneration,
   PipelineApiError,
   type PipelineCurrentUser,
 } from "@/lib/auth/authenticated-fetch";
@@ -414,6 +415,7 @@ export default function AssessmentWorkspace({
   onOpenAssignedWork,
   onActiveSectionChange,
 }: AssessmentWorkspaceProps) {
+  const dataGeneration = usePipelineDataGeneration();
   const { contentRef, beforeNavigationRef, setAssessmentFocused } = usePipelineShell();
   const initialTrainingAssessmentRef = useRef(initialTrainingAssessment);
   const phoneLayout = usePhoneAssessment();
@@ -2442,6 +2444,9 @@ export default function AssessmentWorkspace({
         checking = false;
       }
     };
+    // A confirmed save (including another open tab) refreshes the current
+    // record now; polling remains the fallback for changes from other devices.
+    void checkForChanges();
     const interval = window.setInterval(checkForChanges, 3_000);
     const onFocus = () => void checkForChanges();
     window.addEventListener("focus", onFocus);
@@ -2450,7 +2455,7 @@ export default function AssessmentWorkspace({
       window.clearInterval(interval);
       window.removeEventListener("focus", onFocus);
     };
-  }, [receiveRemoteAssessment, selected?.assessment_id, trainingAssessmentMode, workspaceActive]);
+  }, [receiveRemoteAssessment, selected?.assessment_id, trainingAssessmentMode, workspaceActive, dataGeneration]);
 
   useEffect(() => {
     if (!workspaceActive || trainingAssessmentMode || !referralId || !selected?.assessment_id) return;
@@ -2463,7 +2468,7 @@ export default function AssessmentWorkspace({
 
   // Kept-mounted steps (docs/design/DECISIONS.md, "Kept-mounted steps"): before the editor's own chart
   // review exists, the Chart slot shows the plain chart, so the Chart is always on the page.
-  const chartPreparationEntry = designV2 && !trainingAssessmentMode && !selected?.signed_at && onPrepareAssessment && (selected ? canEditClinical : canCreateAssignedAssessment) ? <section aria-label="Assessment prep" className={workingStyles.preparationActions}>
+  const chartPreparationEntry = designV2 && !trainingAssessmentMode && !selected?.signed_at && selected?.status !== "complete" && selected?.schedule_status !== "completed" && onPrepareAssessment && (selected ? canEditClinical : canCreateAssignedAssessment) ? <section aria-label="Assessment prep" className={workingStyles.preparationActions}>
     <button type="button" disabled={isLoading || isBusy || isClosing} onClick={() => { setNotebookView("prepare"); onPrepareAssessment(); }}><PipelineIllustration kind="assessment" size={32} />Assessment prep<ChevronRight size={18} aria-hidden="true" /></button>
     {selected && hasActiveAssessmentSchedule(selected) ? <div className={workingStyles.appointmentSummary}><CalendarClock size={18} aria-hidden="true" /><strong>{new Date(selected.scheduled_start_at!).toLocaleString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}</strong></div> : null}
     {selected && canEditClinical ? <button type="button" data-primary disabled={isBusy || isClosing || resolvedPositionFor !== selectedId} onClick={() => {
@@ -3094,8 +3099,8 @@ function assessmentCompletionTarget(
   return definition ? { field, label: rule.label, section: definition.section } : null;
 }
 
-export function assessmentOpenLabel(assessment: Pick<PipelineAssessmentRecord, "signed_at" | "started_at" | "scheduled_start_at" | "schedule_status">) {
-  if (assessment.signed_at) return "Review assessment";
+export function assessmentOpenLabel(assessment: Pick<PipelineAssessmentRecord, "signed_at" | "started_at" | "scheduled_start_at" | "schedule_status"> & { status?: string }) {
+  if (assessment.signed_at || assessment.status === "complete" || assessment.schedule_status === "completed") return "Review assessment";
   if (assessment.started_at) return "Resume interview";
   return "Prepare assessment";
 }

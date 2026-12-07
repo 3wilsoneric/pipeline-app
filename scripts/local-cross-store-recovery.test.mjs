@@ -53,6 +53,28 @@ async function fixture(t) {
   return { paths, load, store, referral, input, journalReads: () => journalReads, fail: (file) => { failure = file; }, intercept: fn => { beforeRename = fn; } };
 }
 
+test("assessment autosave preserves the current recommendation and a new assessment starts fresh", async t => {
+  const f = await fixture(t);
+  const { assessment } = await f.store.assessments.createAssessment(f.input, actor, "create-review-assessment");
+  let current = await f.store.referrals.getReferral(f.referral.id);
+  const recommended = await f.store.workflow.recordAssessmentRecommendation(current.id,
+    { assessmentId: assessment.assessment_id, outcome: "needs_more_information", reasonNote: "Synthetic follow-up" },
+    current.version, current.sectionVersions.decision, actor);
+  assert.equal(recommended.ok, true);
+  assert.equal(recommended.referral.workflowStatus, "decision_pending");
+  const saved = await f.store.assessments.patchAssessment(assessment.assessment_id,
+    { data: { assessment_notes: "A final saved answer" } }, actor, { expectedVersion: assessment.version, mutationId: "after-review" });
+  assert.equal(saved.ok, true);
+  const restarted = f.load();
+  current = await restarted.referrals.getReferral(f.referral.id);
+  assert.equal(current.workflowStatus, "decision_pending");
+  assert.equal(current.assessmentRecommendation.outcome, "needs_more_information");
+  assert.equal(saved.assessment.signed_at, null);
+  assert.equal(saved.assessment.assessment_notes, "A final saved answer");
+  await restarted.assessments.createAssessment(f.input, actor, "next-assessment");
+  assert.equal((await restarted.referrals.getReferral(f.referral.id)).workflowStatus, "ready_to_schedule");
+});
+
 test("a local workflow report recovers once for its complete referral and assessment snapshot", async t => {
   const f = await fixture(t);
   const { referral: second } = await f.store.referrals.createReferral({ ...referralInput, name: "Synthetic Second" }, "second-referral", actor);

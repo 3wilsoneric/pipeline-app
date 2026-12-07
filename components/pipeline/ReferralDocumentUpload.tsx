@@ -6,17 +6,18 @@ import { createPortal } from "react-dom";
 import { ChevronDown, FileText, FileUp, X } from "lucide-react";
 import { documentCategories, type DocumentCategory } from "@/lib/extraction/contracts";
 import { isBrowserPreviewable } from "@/lib/extraction/document-access-policy";
-import { referralDocumentLabels, suggestReferralDocumentLabel, suggestUpdatedReferralDocumentLabel, validateReferralDocumentFiles, type LabeledReferralFile } from "@/lib/pipeline/referral-document-labels";
+import { referralDocumentLabels, referralFileTitleError, titleReferralFile, suggestReferralDocumentLabel, suggestUpdatedReferralDocumentLabel, validateReferralDocumentFiles, type LabeledReferralFile } from "@/lib/pipeline/referral-document-labels";
 import type { ReferralFile } from "@/lib/pipeline/referral-types";
 import UploadedDocumentList from "./UploadedDocumentList";
 import { useDesignV2 } from "@/components/design/DesignSwitch";
 import styles from "./ReferralDocumentUpload.module.css";
 
-type Selection = { file: File; category: DocumentCategory | ""; previousName?: string };
+type Selection = { file: File; category: DocumentCategory | ""; title?: string; previousName?: string };
 
-export default function ReferralDocumentUpload({ readOnly = false, collapsible = false, queued, files, filesLoading, filesError, onRetryFiles, onAdd, onRemove, uploading, children }: {
+export default function ReferralDocumentUpload({ readOnly = false, collapsible = false, uploadOnly = false, queued, files, filesLoading, filesError, onRetryFiles, onAdd, onRemove, uploading, children }: {
   readOnly?: boolean;
   collapsible?: boolean;
+  uploadOnly?: boolean;
   queued: LabeledReferralFile[];
   files: ReferralFile[];
   filesLoading: boolean;
@@ -53,7 +54,7 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
   }, [dragging]);
 
   const choose = (chosen: File[], previous?: ReferralFile | null) => {
-    if (readOnly || !chosen.length) return;
+    if (readOnly || uploadOnly && uploading || !chosen.length) return;
     if (panel.current) panel.current.open = true;
     const invalid = validateReferralDocumentFiles(chosen);
     setError(invalid);
@@ -67,7 +68,7 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
   const canAdd = documentSelectionReady(selection, readOnly);
   const commit = () => {
     if (!canAdd) return;
-    onAdd(selection as LabeledReferralFile[]);
+    onAdd(selection.map(({ file, category, title }) => ({ file: titleReferralFile(file, title ?? ""), category: category as DocumentCategory })));
     setSelection([]);
     trigger.current?.dispatchEvent(new CustomEvent("pipeline:guide-complete", { bubbles: true }));
   };
@@ -81,29 +82,29 @@ export default function ReferralDocumentUpload({ readOnly = false, collapsible =
   </>;
   const uploadControl = <>
     {!readOnly ? <>
-      <button ref={trigger} type="button" data-guide-target="initial-packet-upload" className={styles.dropzone} onClick={() => input.current?.click()}>
-        <span className={styles.uploadIcon}><FileUp size={24} aria-hidden="true" /></span>
-        <span><strong>{dragging ? "Release to label your files" : "Drop files or choose files"}</strong><span>Label before adding. Up to 100 MB per file.</span></span>
-        <span className={styles.browse}>Choose files</span>
+      <button ref={trigger} type="button" data-guide-target="initial-packet-upload" disabled={uploadOnly && uploading} className={uploadOnly ? styles.addFiles : styles.dropzone} onClick={() => input.current?.click()}>
+        {uploadOnly ? <><FileUp size={18} aria-hidden="true" />{dragging ? "Drop files" : "Add files"}</> : <><span className={styles.uploadIcon}><FileUp size={24} aria-hidden="true" /></span>
+        <span><strong>{dragging ? "Release to label your files" : "Drop files or choose files"}</strong></span>
+</>}
       </button>
       <input ref={input} type="file" multiple data-testid="referral-documents-input" aria-label="Choose referral documents" className="sr-only" tabIndex={-1} disabled={readOnly} onChange={(event) => { choose(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
       <input ref={updateInput} type="file" aria-label="Choose updated document" className="sr-only" tabIndex={-1} disabled={readOnly || uploading} onChange={(event) => { choose(Array.from(event.target.files ?? []), updateTarget.current); updateTarget.current = null; event.target.value = ""; }} />
     </> : null}
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     <QueuedDocuments files={queued} onRemove={onRemove} disabled={readOnly || uploading} />
-    {renderFileStatus()}
+    {!uploadOnly ? renderFileStatus() : null}
   </>;
   const content = <>
     <UploadedDocumentList files={files} readOnly={readOnly} updating={uploading} onUpdate={(file) => { updateTarget.current = file; updateInput.current?.click(); }} />
     {children}
   </>;
-  return <section data-guide-target="workspace-files-upload" aria-label="Document checklist" className={`${styles.surface} ${collapsible ? styles.compact : ""}`} data-file-drag-active={dragging || undefined}
+  return <section data-guide-target="workspace-files-upload" aria-label={uploadOnly ? "Add handoff files" : "Document checklist"} className={`${styles.surface} ${collapsible ? styles.compact : ""}`} data-file-drag-active={dragging || undefined}
     onDragEnter={(event) => { if (readOnly || !event.dataTransfer.types.includes("Files")) return; event.preventDefault(); depth.current++; setDragging(true); }}
     onDragOver={(event) => { if (!event.dataTransfer.types.includes("Files")) return; event.preventDefault(); event.dataTransfer.dropEffect = readOnly ? "none" : "copy"; }}
     onDragLeave={(event) => { if (!event.dataTransfer.types.includes("Files")) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setDragging(false); }}
     onDrop={(event) => { if (!event.dataTransfer.types.includes("Files") && !event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); depth.current = 0; setDragging(false); trigger.current?.focus({ preventScroll: true }); choose(Array.from(event.dataTransfer.files)); }}>
     {uploadControl}
-    {collapsible ? <details ref={panel} data-testid="document-checklist-panel" className={styles.panel}>
+    {uploadOnly ? children : collapsible ? <details ref={panel} data-testid="document-checklist-panel" className={styles.panel}>
       <summary data-testid="document-checklist-toggle"><strong>{designV2 ? <FileText size={20} aria-hidden="true" /> : null}Documents</strong><span>{documentCountLabel(dragging, queued.length, files.length)}<ChevronDown size={18} aria-hidden="true" /></span></summary>
       <div className={styles.contents}>{content}</div>
     </details> : content}
@@ -121,7 +122,6 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const descriptionId = useId();
   const [previewFile, setPreviewFile] = useState<File | null>(selection[0]?.file ?? null);
   const canAdd = documentSelectionReady(selection, readOnly);
   useEffect(() => {
@@ -130,16 +130,22 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
     current?.showModal();
     return () => { current?.close(); previous?.focus({ preventScroll: true }); };
   }, []);
-  return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} aria-describedby={descriptionId} onCancel={() => onClose()}>
-      <header><div><h2 id={titleId}>Label your files</h2><p id={descriptionId}>Check each document type. Nothing is uploaded until you add it.</p></div><button type="button" aria-label="Cancel file upload" onClick={() => onClose()}><X size={21} /></button></header>
+  useEffect(() => {
+    // Validation can resize a row while its title is focused on a small screen.
+    dialog.current?.querySelector<HTMLInputElement>("input:focus")?.scrollIntoView({ block: "nearest" });
+  }, [selection]);
+  return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} onCancel={(event) => { event.stopPropagation(); onClose(); }}>
+      <header><div><h2 id={titleId}>Label your files</h2></div><button type="button" aria-label="Cancel file upload" onClick={() => onClose()}><X size={21} /></button></header>
       <div className={styles.rows}>
-        {selection.map(({ file, category, previousName }, index) => <div key={index} className={styles.row}>
+        {selection.map(({ file, category, title = "", previousName }, index) => <div key={index} className={styles.row}>
           <FileText className={styles.fileIcon} size={22} aria-hidden="true" />
           <div className={styles.filename}><strong>{file.name}</strong><small>{formatSize(file.size)}</small><button type="button" className={styles.previewToggle} aria-label={`Preview ${file.name}`} aria-expanded={previewFile === file} aria-controls={`${titleId}-preview-${index}`} onClick={() => setPreviewFile((current) => current === file ? null : file)}>Preview <ChevronDown size={16} aria-hidden="true" /></button>{previousName ? <small>Updated copy of {previousName}. The original stays in Files. Existing checklist links and chart answers are unchanged.</small> : null}</div>
-          <label><span>Document type</span><select autoFocus={index === 0} aria-label={`Document type for ${file.name}`} value={category} onChange={(event) => setSelection((current) => current.map((item, i) => i === index ? { ...item, category: event.target.value as Selection["category"] } : item))}>
+          <div className={styles.fileFields}><label><span>Document type</span><select required autoFocus={index === 0} aria-label={`Document type for ${file.name}`} value={category} onChange={(event) => setSelection((current) => current.map((item, i) => i === index ? { ...item, category: event.target.value as Selection["category"] } : item))}>
             <option value="">Choose a type</option>
             {documentCategories.map((value) => <option key={value} value={value}>{referralDocumentLabels[value]}</option>)}
           </select></label>
+          <label><span>Title (optional)</span><input aria-label={`Title for ${file.name}`} onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })} value={title} maxLength={160} placeholder={file.name} aria-invalid={Boolean(referralFileTitleError(title))} aria-describedby={referralFileTitleError(title) ? `${titleId}-title-error-${index}` : undefined} onChange={(event) => setSelection((current) => current.map((item, i) => i === index ? { ...item, title: event.target.value } : item))} /></label>
+          {referralFileTitleError(title) ? <p role="alert" id={`${titleId}-title-error-${index}`}>{referralFileTitleError(title)}</p> : null}</div>
           <button type="button" aria-label={`Remove ${file.name}`} onClick={() => {
             if (previewFile === file) setPreviewFile(selection.find((_, i) => i !== index)?.file ?? null);
             setSelection((current) => current.filter((_, i) => i !== index));
@@ -149,7 +155,6 @@ function FileLabelDialog({ selection, setSelection, onClose, onCommit, readOnly 
           </div>
         </div>)}
       </div>
-      <p className={styles.notice}>Labels organize the chart. They do not verify signatures or approve a document. Original filenames are kept.</p>
       <footer><span>{selection.length} {selection.length === 1 ? "file" : "files"}</span><button type="button" onClick={() => onClose()}>Cancel</button><button type="button" className={styles.add} disabled={!canAdd} onClick={onCommit}>Add files</button></footer>
     </dialog>, document.body);
 }
@@ -200,7 +205,7 @@ function QueuedDocuments({ files, onRemove, disabled }: { files: LabeledReferral
 }
 
 function documentSelectionReady(selection: Selection[], readOnly: boolean) {
-  return !readOnly && selection.length > 0 && selection.every((item) => Boolean(item.category));
+  return !readOnly && selection.length > 0 && selection.every((item) => Boolean(item.category) && !referralFileTitleError(item.title ?? ""));
 }
 
 function documentCountLabel(dragging: boolean, pending: number, uploaded: number) {

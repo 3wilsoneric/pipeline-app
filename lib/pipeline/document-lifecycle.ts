@@ -78,6 +78,7 @@ export async function recordUploadedDocuments(referralId: number, result: Comple
       if (!referral || !descriptor?.sha256) throw new Error("The uploaded file metadata could not be recorded.");
       await recordLocalUploadedDocument({ hash: descriptor.sha256, packetId: result.packet_id, file: {
         id: document.document_id, name: document.filename, category: categories[document.category] ?? "Other",
+        ...(descriptor.original_filename ? { originalName: descriptor.original_filename } : {}),
         referralId, referralName: referral.name, community: referral.community, owner: referral.owner,
         uploadedAt: new Date().toISOString(), sizeBytes: descriptor.size, contentType: descriptor.content_type,
         status: "Uploaded", previewStatus: "ready", sourceSystem: "pipeline",

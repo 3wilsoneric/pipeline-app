@@ -374,7 +374,7 @@ test("unfinished planned date and file choices resume after closing the workspac
   await expect.poll(async () => (await (await page.request.get(`/api/referrals/${referral.id}/admission-summary`)).json()).email.admission_packet.files.length).toBe(3);
   await page.goto(url);
   const refreshed = await openAdmitDate(page);
-  await expect(refreshed.getByRole("checkbox", { name: "Include Optional referral note.txt" })).not.toBeChecked();
+  await expect(refreshed.getByRole("checkbox", { name: "Include Optional referral note.txt" })).toBeChecked();
   await expect(refreshed.getByRole("checkbox", { name: "Include scan-followup.txt" })).toBeChecked();
   await expect(refreshed.getByLabel("Planned admit date", { exact: true })).toHaveValue("2026-10-25");
 });
@@ -427,13 +427,231 @@ test("recipient changes clear authorization and preview edits persist without ch
   await expect(page.frameLocator('iframe[title="Meet the Client email preview"]').locator("body")).toContainText("Please prepare a quiet welcome.");
 });
 
+for (const width of [1440, 390]) test(`handoff uploads keep selections and recover a partial batch at ${width}px`, async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width, height: 900 });
+  const { referral } = await referralWithAssessment(page);
+  const url = `/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`;
+  let sendRequests = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && /\/(?:meet-client-email|communications\/[^/]+\/send)(?:\?|$)/.test(request.url())) sendRequests++;
+  });
+  await page.goto(url);
+  const review = await openFiles(page);
+  const uploader = review.getByRole("region", { name: "Add handoff files", exact: true });
+  await expect(uploader.getByRole("button", { name: "Add files", exact: true })).toBeVisible();
+  const picker = page.waitForEvent("filechooser");
+  await uploader.getByRole("button", { name: "Add files", exact: true }).focus();
+  await uploader.getByRole("button", { name: "Add files", exact: true }).press("Enter");
+  await (await picker).setFiles([
+    { name: "Optional care note.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic optional note") },
+    { name: "TB test.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic TB result") },
+  ]);
+  await confirmReferralFileLabels(page, { "Optional care note.txt": "assessment", "TB test.txt": "tb_test" });
+  const note = review.getByRole("checkbox", { name: "Include Optional care note.txt", exact: true });
+  const tb = review.getByRole("checkbox", { name: "Include TB test.txt", exact: true });
+  await expect(note).toBeChecked();
+  await expect(tb).toBeChecked();
+  await expect(tb).toBeEnabled();
+  await tb.uncheck();
+
+  let failPhysician = true;
+  await page.route("**/api/uploads/local", async route => {
+    if (failPhysician && route.request().postDataBuffer()?.includes(Buffer.from("Physician report.docx"))) {
+      await route.fulfill({ status: 503, json: { error: "Synthetic interrupted physician upload. Retry upload." } });
+    } else await route.continue();
+  });
+  await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles([
+    { name: "Additional notes.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic additional note") },
+    { name: "scanner-087.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from("Synthetic physician report") },
+  ]);
+  const labelDialog = page.getByRole("dialog", { name: "Label your files", exact: true });
+  const documentType = labelDialog.getByRole("combobox", { name: "Document type for scanner-087.docx", exact: true });
+  await expect(documentType).toHaveValue("");
+  await expect(documentType).toHaveAttribute("required", "");
+  await labelDialog.getByRole("combobox", { name: "Document type for Additional notes.txt", exact: true }).selectOption("other");
+  const title = labelDialog.getByRole("textbox", { name: "Title for scanner-087.docx", exact: true });
+  await title.fill("Physician report");
+  await expect(labelDialog.getByRole("button", { name: "Add files", exact: true })).toBeDisabled();
+  await documentType.selectOption("provider_form");
+  await title.fill("Invalid/title");
+  await expect(title).toHaveAttribute("aria-invalid", "true");
+  await expect(labelDialog.getByRole("button", { name: "Add files", exact: true })).toBeDisabled();
+  await title.fill("Physician report");
+  await expect.poll(() => title.evaluate(element => {
+    const field = element.getBoundingClientRect();
+    const row = element.closest("label")!.parentElement!.parentElement!.parentElement!.getBoundingClientRect();
+    return field.top >= row.top && field.bottom <= row.bottom;
+  })).toBe(true);
+  expect(await checkA11y(page, 'dialog[open]')).toEqual([]);
+  expect(await labelDialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath(`handoff-titles-${width}.png`) });
+  await confirmReferralFileLabels(page, { "Additional notes.txt": "other", "scanner-087.docx": "provider_form" });
+  await expect(uploader.getByRole("button", { name: "Retry upload", exact: true })).toBeVisible();
+  await expect(review.getByRole("checkbox", { name: "Include Additional notes.txt", exact: true })).toBeChecked();
+  await expect(note).toBeChecked();
+  await expect(tb).not.toBeChecked();
+  await expect(review.getByRole("button", { name: "Preview email", exact: true })).toBeDisabled();
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toContainText("Physician report.docx");
+  failPhysician = false;
+  await uploader.getByRole("button", { name: "Retry upload", exact: true }).click();
+  const physician = review.getByRole("checkbox", { name: "Include Physician report.docx", exact: true });
+  await expect(physician).toBeChecked();
+  await expect(physician).toBeEnabled();
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toHaveCount(0);
+  await expect(page).toHaveURL(url);
+  await expect(note).toBeChecked();
+  await expect(tb).not.toBeChecked();
+  const inventory = (await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files;
+  expect(inventory.map((file: { name: string }) => file.name).sort()).toEqual(["Additional notes.txt", "Optional care note.txt", "Physician report.docx", "TB test.txt"]);
+  const savedPhysician = inventory.find((file: { name: string }) => file.name === "Physician report.docx");
+  expect(savedPhysician.category).toBe("Provider form");
+  expect((await (await page.request.get(`/api/files/${savedPhysician.id}`)).json()).file.original_file_name).toBe("scanner-087.docx");
+  expect(await (await page.request.get(savedPhysician.downloadUrl)).text()).toBe("Synthetic physician report");
+  const draftEndpoint = `/api/referrals/${referral.id}/handoff-recipients`;
+  await expect.poll(async () => (await (await page.request.get(draftEndpoint)).json()).draft?.review?.selectedFiles?.ids).toContain(savedPhysician.id);
+  await page.reload();
+  await openFiles(page);
+  await expect(physician).toBeChecked();
+  await expect(note).toBeChecked();
+  await expect(tb).not.toBeChecked();
+  // The real local documents still await scanning. Adding them must not bypass it.
+  await expect(review).toContainText("A selected file needs a safety review");
+  expect(sendRequests).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await checkA11y(page, '[aria-label="Add handoff files"]')).toEqual([]);
+  await uploader.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath(`handoff-files-${width}.png`) });
+});
+
+for (const width of [1440, 834, 390]) test(`titled Other upload persists into the final handoff email preview without sending at ${width}px`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 900 });
+  const { referral } = await referralWithAssessment(page);
+  const originalName = "scanner-other-001.txt";
+  const title = "Additional admission information";
+  const savedName = `${title}.txt`;
+  const content = "Synthetic attachment for an isolated preview-only check. No client information.";
+  let sendRequests = 0;
+  await page.route(/\/(?:meet-client-email|communications\/[^/]+\/send)(?:\?|$)/, async route => {
+    if (route.request().method() === "POST") {
+      sendRequests++;
+      return route.abort("blockedbyclient");
+    }
+    await route.continue();
+  });
+  await page.goto(`/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`);
+  const review = await openFiles(page);
+  const uploader = review.getByRole("region", { name: "Add handoff files", exact: true });
+  const attachments = review.getByRole("region", { name: "Referral packet attachments", exact: true });
+  await expect(uploader.getByRole("button", { name: "Add files", exact: true })).toBeInViewport();
+  expect(await attachments.evaluate(element => Boolean(element.closest("details")))).toBe(false);
+  expect((await attachments.boundingBox())!.y).toBeLessThan((await review.getByRole("button", { name: "Edit message", exact: true }).boundingBox())!.y);
+  const picker = page.waitForEvent("filechooser");
+  await uploader.getByRole("button", { name: "Add files", exact: true }).click();
+  await (await picker).setFiles({ name: originalName, mimeType: "text/plain", buffer: Buffer.from(content) });
+  const labels = page.getByRole("dialog", { name: "Label your files", exact: true });
+  await labels.getByRole("combobox", { name: `Document type for ${originalName}`, exact: true }).selectOption({ label: "Other document" });
+  await labels.getByRole("textbox", { name: `Title for ${originalName}`, exact: true }).fill(title);
+  await labels.getByRole("button", { name: "Add files", exact: true }).click();
+  await expect(labels).toBeHidden();
+  const selected = review.getByRole("checkbox", { name: `Include ${savedName}`, exact: true });
+  await expect(selected).toBeChecked();
+  await expect(uploader.getByRole("list", { name: "Queued referral files" })).toHaveCount(0);
+  const files = (await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files;
+  expect(files).toHaveLength(1);
+  const saved = files[0];
+  expect(saved).toMatchObject({ name: savedName, category: "Other" });
+  expect((await (await page.request.get(`/api/files/${saved.id}`)).json()).file.original_file_name).toBe(originalName);
+  expect(await (await page.request.get(saved.downloadUrl)).text()).toBe(content);
+  const fileLabel = selected.locator("..");
+  expect((await fileLabel.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await fileLabel.getByText(savedName, { exact: true }).click();
+  await expect(selected).not.toBeChecked();
+  await selected.check();
+  await expect.poll(async () => (await (await page.request.get(`/api/referrals/${referral.id}/handoff-recipients`)).json()).draft?.review?.selectedFiles?.ids).toContain(saved.id);
+
+  // The local upload adapter has no PostgreSQL asset metadata. Verify the real
+  // stored name, category and bytes above, then supply only this file's readiness
+  // for the isolated UI preview. This does not test production delivery readiness.
+  await page.route(`**/api/referrals/${referral.id}/admission-summary`, async route => {
+    const response = await route.fetch(); const payload = await response.json();
+    const attachment = payload.email.admission_packet.files.find((file: { document_id: string }) => file.document_id === saved.id);
+    expect(attachment).toMatchObject({ name: savedName, category: "Other" });
+    attachment.ready = true;
+    await route.fulfill({ response, json: payload });
+  });
+  await page.reload();
+  await openFiles(page);
+  await expect(selected).toBeChecked();
+  await review.getByRole("button", { name: "Edit message", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit Meet the Client", exact: true });
+  await editor.getByRole("button", { name: "Preview email", exact: true }).click();
+  const editorFiles = editor.getByRole("region", { name: "Selected attachments", exact: true });
+  await expect(editorFiles.getByRole("listitem").filter({ hasText: savedName })).toBeVisible();
+  await expect(editorFiles.locator("summary")).toHaveCount(0);
+  expect(await editor.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await editor.screenshot({ path: info.outputPath(`other-attachments-preview-${width}.png`) });
+  await editor.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(editor).toBeHidden();
+  await attachments.scrollIntoViewIfNeeded();
+  expect(await checkA11y(page, '[aria-label="Review client handoff"]')).toEqual([]);
+  await page.screenshot({ path: info.outputPath(`handoff-attachments-${width}.png`) });
+  await addRecipient(page, "preview-only@example.invalid");
+  const preview = await confirmRecipients(page);
+  const body = page.frameLocator('iframe[title="Meet the Client email preview"]').locator("body");
+  await expect(body).toContainText(savedName);
+  await expect(body).toContainText("Client data sheet.pdf");
+  await expect(body).not.toContainText(originalName);
+  await expect(body).toContainText("Not production yet — no email will be sent.");
+  const attachmentName = body.getByText(savedName, { exact: true });
+  await attachmentName.scrollIntoViewIfNeeded();
+  await expect(attachmentName).toBeVisible();
+  expect(sendRequests).toBe(0);
+  await preview.screenshot({ path: info.outputPath("titled-other-final-preview.png"), animations: "disabled" });
+});
+
+test("another handoff keeps its review open and recovers a failed file-list refresh", async ({ page }) => {
+  const { referral } = await referralWithAssessment(page);
+  let rejectSummary = false;
+  await page.route(`**/api/referrals/${referral.id}/admission-summary`, async route => {
+    if (rejectSummary) return route.fulfill({ status: 503, json: { error: "Synthetic attachment list interruption" } });
+    const response = await route.fetch();
+    const payload = await response.json();
+    payload.email = { ...payload.email, example_only: false, can_send: true, sent_at: "2026-12-01T12:00:00Z" };
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto(`/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`);
+  await page.getByRole("button", { name: "Send another handoff", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Review another handoff" }).click();
+  const review = page.getByRole("dialog", { name: "Review handoff", exact: true });
+  const uploader = review.getByRole("region", { name: "Add handoff files", exact: true });
+  const file = { name: "Physician follow-up.txt", mimeType: "text/plain", buffer: Buffer.from("Synthetic physician follow-up") };
+  await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles(file);
+  await expect(page.getByRole("dialog", { name: "Label your files" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Label your files" })).toHaveCount(0);
+  await expect(review).toBeVisible();
+  rejectSummary = true;
+  await uploader.getByLabel("Choose referral documents", { exact: true }).setInputFiles(file);
+  await confirmReferralFileLabels(page, { "Physician follow-up.txt": "provider_form" });
+  await expect(review.getByRole("button", { name: "Refresh files", exact: true })).toBeVisible();
+  await expect(review.getByRole("button", { name: "Preview email", exact: true })).toBeDisabled();
+  expect((await (await page.request.get(`/api/files?referral_id=${referral.id}`)).json()).files).toHaveLength(1);
+  rejectSummary = false;
+  await review.getByRole("button", { name: "Refresh files", exact: true }).click();
+  await expect(review.getByRole("checkbox", { name: "Include Physician follow-up.txt", exact: true })).toBeChecked();
+  await expect(review.getByRole("button", { name: "Refresh files", exact: true })).toHaveCount(0);
+  await expect(review).toBeVisible();
+});
+
 test("packet changes and assessment corrections return to their existing workspace views", async ({ page }) => {
   test.setTimeout(60_000);
   const { referral } = await referralWithAssessment(page);
   const url = `/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`;
   await page.goto(url); const files = await openFiles(page);
   await expect(files.getByRole("link", { name: "Open Client data sheet.pdf", exact: true })).toBeVisible();
-  await files.getByRole("button", { name: "Change packet files", exact: true }).click();
+  await expect(files.getByRole("button", { name: "Add files", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Workspace files", exact: true }).click();
   await expect(page).toHaveURL(/workspaceView=files/); await expect(files).toHaveCount(0);
   await page.goto(url); const summary = await openSummary(page);
   await summary.getByRole("button", { name: "Correct the assessment", exact: true }).click();
@@ -525,6 +743,7 @@ for (const width of [390, 834]) test(`packet check selects admission files and e
   await page.getByLabel("Choose referral documents", { exact: true }).setInputFiles(uploaded.map(name => ({ name, mimeType: "text/plain", buffer: Buffer.from(`Synthetic ${name}`) })));
   await confirmReferralFileLabels(page, { "Admission note.txt": "referral_packet", "Assessment notes.txt": "assessment", "Discharge Medication list.txt": "medication_list", "MAR.txt": "other", "Provider form.txt": "provider_form", "Face sheet.txt": "face_sheet", "LIC 601.txt": "lic_601_603", "LIC 602.txt": "lic_602", "scan-04.txt": "lic_601_603", ...otherDefaults });
   await expect.poll(async () => (await (await page.request.get(`/api/referrals/${referral.id}/admission-summary`)).json()).email.admission_packet.files.filter((file: { generated: boolean }) => !file.generated).map((file: { name: string }) => file.name).sort()).toEqual([...uploaded].sort());
+  await expect(page.getByTestId("workspace-save-status")).toHaveAttribute("title", "Files uploaded");
   const packet = (await (await page.request.get(`/api/referrals/${referral.id}/admission-summary`)).json()).email.admission_packet;
   expect(packet.default_selected_ids).toContain(packet.files.find((file: { generated: boolean }) => file.generated).document_id);
   expect(packet.files.filter((file: { document_id: string }) => packet.default_selected_ids.includes(file.document_id)).map((file: { name: string }) => file.name).sort())
@@ -538,6 +757,8 @@ for (const width of [390, 834]) test(`packet check selects admission files and e
   });
   await page.goto(`/?view=referrals&screen=packet&referralId=${referral.id}&workspaceView=email`);
   const dialog = await openFiles(page);
+  await expect(page.getByRole("region", { name: "Restored edits", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Remote changes", exact: true })).toHaveCount(0);
   for (const name of uploaded) await expect(dialog.getByRole("link", { name: `Open ${name}`, exact: true })).toBeVisible();
   await expect(dialog.getByRole("link")).toHaveCount(uploaded.length + 1);
   await expect(dialog.getByRole("checkbox", { name: "Include Client data sheet.pdf" })).toBeChecked();

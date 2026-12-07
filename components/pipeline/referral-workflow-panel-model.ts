@@ -85,6 +85,7 @@ function currentAssessmentState(workflow: WorkflowResponse) {
   const state = getWorkspaceState(workflow.referral, workflow.context);
   if (!workflow.context.assessmentId || state.lifecycle !== "active") return null;
   if (state.assessment === "signed" && (workflow.decision || workflow.review?.status === "submitted")) return null;
+  if (workflow.context.assessmentScheduleStatus === "completed" && state.assessment !== "signed") return "Interview complete";
   const labels: Partial<Record<typeof state.assessment, string>> = {
     scheduled: "Scheduled",
     in_progress: "In progress",

@@ -65,9 +65,13 @@ test("disposable PostgreSQL document deletion, audit, undo and retention", async
     for (const contentTypes of [["application/octet-stream"], ["application/pdf", "application/zip", "text/plain", "image/png", "image/tiff", "image/heic"]]) {
       const packetId = randomUUID();
       const input = { packet_id: packetId, referral_id: String(id), source_type: "manual", submitting_facility: "Synthetic", processing_intent: "preview_only", files: contentTypes.map((content_type, index) => ({
-        file_id: `file_${index}`, filename: `attachment-${index}`, content_type, size: 1, sha256: "b".repeat(64), category: "other",
+        file_id: `file_${index}`, filename: `attachment-${index}`, ...(index === 0 ? { original_filename: "scanner-original" } : {}), content_type, size: 1, sha256: "b".repeat(64), category: "other",
       })) };
       await processing.createDurableUploadTargets(input, { id: "fixture", name: "Fixture" });
+      await processing.createDurableUploadTargets(input, { id: "fixture", name: "Fixture" });
+      for (const changed of [{ original_filename: "another-original" }, { filename: "another-title" }]) {
+        await assert.rejects(processing.createDurableUploadTargets({ ...input, files: input.files.map((file, index) => index === 0 ? { ...file, ...changed } : file) }, { id: "fixture", name: "Fixture" }), /different files/);
+      }
       const completion = { packet_id: packetId, uploaded_file_ids: input.files.map((file) => file.file_id) };
       const saved = await processing.completeDurableUpload(completion);
       const replay = await processing.completeDurableUpload(completion);
@@ -75,14 +79,18 @@ test("disposable PostgreSQL document deletion, audit, undo and retention", async
       const jobs = await sql`select job_type from pipeline.extraction_jobs where packet_id = ${packetId}`;
       assert.equal(jobs.length, 0, "attachment-only uploads must not wait for an excluded worker");
       assert.equal(saved.status, "reviewed");
-      const documents = await sql`select content_type, processing_status, preview_status, malware_scan_status from pipeline.documents where document_id in ${sql(saved.documents.map((file) => file.document_id))}`;
+      const documents = await sql`select file_name, original_file_name, content_type, processing_status, preview_status, malware_scan_status from pipeline.documents where document_id in ${sql(saved.documents.map((file) => file.document_id))}`;
       assert.equal(documents.length, contentTypes.length);
       for (const document of documents) {
+        assert.equal(document.original_file_name, document.file_name === "attachment-0" ? "scanner-original" : null);
         assert.equal(document.processing_status, "uploaded");
         assert.equal(document.malware_scan_status, "not_scanned");
         assert.equal(document.preview_status, ["application/pdf", "text/plain", "image/png"].includes(document.content_type) ? "ready" : "unavailable");
       }
     }
+    const sourceNames = await sql`select document_id, file_name, original_file_name from pipeline.documents order by document_id`;
+    await sql.unsafe(readFileSync(join(root, "database/rollbacks/0050_document_original_filename.sql"), "utf8"));
+    assert.deepEqual(await sql`select document_id, file_name, original_file_name from pipeline.documents order by document_id`, sourceNames);
     await verifyNativePreviewReconciliation(sql, id);
     const documentId = randomUUID();
     await sql`insert into pipeline.documents(document_id, referral_id, category, file_name, content_type, byte_size, sha256, blob_container, blob_key, processing_status, uploaded_by)

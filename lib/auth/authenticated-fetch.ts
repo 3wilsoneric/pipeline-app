@@ -35,6 +35,9 @@ let cacheGeneration = 0;
 let dataGeneration = 0;
 const dataListeners = new Set<() => void>();
 let dataChannel: BroadcastChannel | undefined;
+let stopDataWatch: (() => void) | undefined;
+let savedRevision: number | undefined;
+let savedAssessmentRevision: number | undefined;
 const readCacheCounts = { hit: 0, join: 0, miss: 0 };
 
 function connectDataChannel() {
@@ -51,11 +54,67 @@ function connectDataChannel() {
 function subscribeToData(listener: () => void) {
   connectDataChannel();
   dataListeners.add(listener);
-  return () => { dataListeners.delete(listener); };
+  if (!stopDataWatch) stopDataWatch = watchSavedData();
+  return () => {
+    dataListeners.delete(listener);
+    if (dataListeners.size === 0) {
+      stopDataWatch?.();
+      stopDataWatch = undefined;
+    }
+  };
 }
 
 export function usePipelineDataGeneration() {
   return useSyncExternalStore(subscribeToData, () => dataGeneration, () => 0);
+}
+
+function watchSavedData() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const controller = new AbortController();
+  let checking = false;
+  let timer: number | undefined;
+  const visibleAndOnline = () => document.visibilityState !== "hidden" && navigator.onLine !== false;
+  const check = async () => {
+    window.clearTimeout(timer);
+    if (controller.signal.aborted || checking || !visibleAndOnline()) return;
+    checking = true;
+    try {
+      // One small protected revision read per visible tab, shared by every screen.
+      // No record data crosses users/devices; each reader reloads its own scope.
+      const payload = await fetchPipelineJson<{ sequence: number; assessment_sequence?: number }>(
+        `/api/referrals/changes?after=${savedRevision ?? 0}`,
+        { cache: "no-store", signal: controller.signal },
+      );
+      if (controller.signal.aborted || !visibleAndOnline() || !Number.isSafeInteger(payload.sequence) || payload.sequence < 0) return;
+      // Older server instances may still be draining during a rolling release.
+      const assessmentRevision = payload.assessment_sequence ?? 0;
+      if (!Number.isSafeInteger(assessmentRevision) || assessmentRevision < 0) return;
+      if (payload.sequence !== savedRevision || assessmentRevision !== savedAssessmentRevision) {
+        savedRevision = payload.sequence;
+        savedAssessmentRevision = assessmentRevision;
+        // Also refresh the first read: a save may race the initial page load.
+        invalidatePipelineDataCache();
+      }
+    } catch { /* Keep the current screen intact; retry after reconnect or on the next check. */ }
+    finally {
+      checking = false;
+      if (!controller.signal.aborted && visibleAndOnline()) timer = window.setTimeout(check, 3_000);
+    }
+  };
+  const resume = () => { void check(); };
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("focus", resume);
+  window.addEventListener("online", resume);
+  window.addEventListener("offline", resume);
+  resume();
+  return () => {
+    controller.abort();
+    window.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", resume);
+    window.removeEventListener("focus", resume);
+    window.removeEventListener("online", resume);
+    window.removeEventListener("offline", resume);
+  };
 }
 
 export function getPipelineReadCacheCounts() {
@@ -254,6 +313,8 @@ export function onPipelineSessionCleared(listener: () => void) {
 
 export function clearPipelineClientSessionCache() {
   clearPipelineBrowserSessionCache();
+  savedRevision = undefined;
+  savedAssessmentRevision = undefined;
   invalidatePipelineDataCache(false);
   sessionClearedListeners.forEach((listener) => listener());
 }

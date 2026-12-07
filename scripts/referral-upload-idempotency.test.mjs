@@ -222,7 +222,7 @@ test("production reservation serializes the same identity before checking or ins
       assert.match(localCalls[0], /pg_advisory_xact_lock/, "Duplicate lookup must run after serialization");
       if (query.startsWith("select referral_id")) return [{ referral_id: 42, person_id: "synthetic-person" }];
       if (query.startsWith("select packet_id")) return reserved ? [{ packet_id: packetId, referral_id: 42 }] : [];
-      if (query.startsWith("select pf.file_id")) return [{ file_id: "file_stable", expected_sha256: "a".repeat(64), category: "other" }];
+      if (query.startsWith("select pf.file_id")) return [{ file_id: "file_stable", expected_sha256: "a".repeat(64), category: "other", file_name: "synthetic.pdf", original_file_name: null }];
       if (query.startsWith("insert into pipeline.packet_uploads")) reserved = true;
       if (query.startsWith("insert into pipeline.documents")) { inserts += 1; return [{ document_id: "synthetic-document" }]; }
       return [];

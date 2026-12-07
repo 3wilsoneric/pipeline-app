@@ -3,7 +3,7 @@
 import { getPlannedAdmissionDate, plannedAdmissionDateError } from "@/lib/pipeline/admission-lifecycle";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import HandoffDraftStatus, { HandoffDraftError } from "./HandoffDraftStatus";
-import { ArrowRight, Check, FileText, LoaderCircle, Paperclip, RefreshCw, X } from "lucide-react";
+import { ArrowRight, Check, Eye, FileText, LoaderCircle, Paperclip, RefreshCw, X } from "lucide-react";
 
 import type {
   AssessmentSummaryItem,
@@ -27,6 +27,7 @@ import type { OutlookDraftView } from "@/lib/notifications/outlook-draft-contrac
 import type { MeetClientMessage } from "@/lib/notifications/meet-client-message";
 import { meetClientIdentityIssues } from "@/lib/notifications/meet-client-identity";
 import { medicationAttachmentReference } from "@/lib/notifications/meet-client-medications";
+import { reconcileMeetClientFileSelection, type MeetClientReviewDraft } from "@/lib/notifications/meet-client-review-draft";
 import { formatClientIdentityTitle, resolveClientCommunity } from "@/lib/pipeline/client-identity-presentation.mjs";
 
 import { toPipelinePath } from "@/lib/pipeline/base-path";
@@ -68,7 +69,7 @@ type ChartPayload = {
   };
 };
 
-export default function AssessmentChartWorkspace({ referralId, active = true, sourceVersion, embedded = false, emailPage = false, emailDraft, finishActions, onSendingChange, onReferralChange, onOpenFiles, onOpenIntake, onOpenAssessment, onOpenDecision }: {
+export default function AssessmentChartWorkspace({ referralId, active = true, sourceVersion, embedded = false, emailPage = false, emailDraft, finishActions, fileUpload, fileUploadPending = false, onSendingChange, onReferralChange, onOpenFiles, onOpenIntake, onOpenAssessment, onOpenDecision }: {
   referralId?: number;
   active?: boolean;
   sourceVersion?: number;
@@ -76,6 +77,8 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
   emailPage?: boolean;
   emailDraft?: HandoffRecipients;
   finishActions?: React.ReactNode;
+  fileUpload?: React.ReactNode;
+  fileUploadPending?: boolean;
   onSendingChange?: (sending: boolean) => void;
   onReferralChange?: (referral: Referral) => void;
   onOpenFiles?: () => void;
@@ -93,7 +96,9 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
   const admissionDateDirty = useRef(false);
   const reviewDateEdited = useRef(false);
   const reviewFilesEdited = useRef(false);
-  const packetRevision = useRef("");
+  const fileSelection = useRef<MeetClientReviewDraft["selectedFiles"]>(null);
+  const addedFileIds = useRef(new Set<string>());
+  const [fileRefreshNeeded, setFileRefreshNeeded] = useState(false);
   const admissionDateMutation = useRef<{ key: string; id: string } | null>(null);
   const admissionDateInFlight = useRef(false);
   const [error, setError] = useState("");
@@ -115,6 +120,7 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
   const sendRequest = useRef<{ key: string; mutationId: string } | null>(null);
   const sendInFlight = useRef(false);
   const summaryRequestKey = useRef("");
+  const summaryRequestSequence = useRef(0);
   const previewButtonRef = useRef<HTMLButtonElement>(null);
   const restorePreviewFocus = useRef(false);
   useEffect(() => {
@@ -123,8 +129,10 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
     previewButtonRef.current?.focus({ preventScroll: true });
   }, [reviewStep]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveReview = false) => {
     if (!referralId) return;
+    const requestSequence = ++summaryRequestSequence.current;
+    const uploadedIds = [...addedFileIds.current];
     setLoading(true);
     setError("");
     setAdmissionDateError("");
@@ -132,29 +140,47 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
     setConfirmed(false);
     setReviewedCount(0);
     setExampleReviewed(false);
-    setReviewStep(null);
-    setRepeatSendConfirmed(false);
+    if (!preserveReview) { setReviewStep(null); setRepeatSendConfirmed(false); }
     try {
       const next = await fetchPipelineJson<ChartPayload>(
         `/api/referrals/${referralId}/admission-summary`,
         { cache: "no-store" },
       );
-      setPayload(next);
+      if (requestSequence !== summaryRequestSequence.current) return;
       if (!admissionDateDirty.current) setAdmissionDateDraft(getPlannedAdmissionDate(next.referral));
-      if (packetRevision.current !== next.email.admission_packet.revision) reviewFilesEdited.current = false;
-      packetRevision.current = next.email.admission_packet.revision;
-      if (!reviewFilesEdited.current) setSelectedFileIds(next.email.admission_packet.default_selected_ids);
+      if (uploadedIds.some(id => !next.email.admission_packet.files.some(file => file.document_id === id))) {
+        throw new Error("The uploaded files are saved, but the attachment list is not current. Refresh before previewing.");
+      }
+      setPayload(next);
+      fileSelection.current = reconcileMeetClientFileSelection(next.email.admission_packet, fileSelection.current, uploadedIds);
+      setSelectedFileIds(fileSelection.current.ids);
+      if (uploadedIds.length) reviewFilesEdited.current = true;
+      uploadedIds.forEach(id => addedFileIds.current.delete(id));
+      setFileRefreshNeeded(addedFileIds.current.size > 0);
+      summaryRequestKey.current = `${referralId}:${sourceVersion === undefined ? "entry" : next.referral.version}`;
       setExistingDraft(next.email.outlook_draft && !["sent", "discarded"].includes(next.email.outlook_draft.status) ? next.email.outlook_draft : null);
       return next;
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "The assessment records could not be loaded.");
+      if (requestSequence === summaryRequestSequence.current) setError(loadError instanceof Error ? loadError.message : "The assessment records could not be loaded.");
     } finally {
-      setLoading(false);
+      if (requestSequence === summaryRequestSequence.current) setLoading(false);
     }
-  }, [referralId]);
+  }, [referralId, sourceVersion]);
 
-  // The per-user handoff draft may load after the referral summary. Restore only
-  // choices made against the same saved date and packet revision.
+  useEffect(() => {
+    const documentsAdded = (event: Event) => {
+      const detail = (event as CustomEvent<{ referralId?: number; addedDocumentIds?: string[] }>).detail;
+      if (!active || detail?.referralId !== referralId || !detail.addedDocumentIds?.length) return;
+      for (const id of detail.addedDocumentIds) addedFileIds.current.add(id);
+      setFileRefreshNeeded(true);
+      void load(true);
+    };
+    window.addEventListener("pipeline:documents-changed", documentsAdded);
+    return () => window.removeEventListener("pipeline:documents-changed", documentsAdded);
+  }, [active, referralId, load]);
+
+  // The per-user draft may load after the summary. Keep explicit file choices
+  // across inventory changes; the saved date still needs its original base.
   useEffect(() => {
     if (!payload || !storedReview || draftLoading) return;
     const savedDate = getPlannedAdmissionDate(payload.referral);
@@ -162,25 +188,28 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
       setAdmissionDateDraft(storedReview.plannedDate?.base === savedDate ? storedReview.plannedDate.value : savedDate);
     }
     if (!reviewFilesEdited.current) {
-      const available = new Set(payload.email.admission_packet.files.map((file) => file.document_id));
-      const savedFiles = storedReview.selectedFiles;
-      setSelectedFileIds(savedFiles?.revision === payload.email.admission_packet.revision
-        && savedFiles.ids.every((id) => available.has(id))
-        ? savedFiles.ids : payload.email.admission_packet.default_selected_ids);
+      fileSelection.current = reconcileMeetClientFileSelection(payload.email.admission_packet, storedReview.selectedFiles);
+      setSelectedFileIds(fileSelection.current.ids);
     }
   }, [payload, storedReview, draftLoading]);
+  useEffect(() => {
+    if (!payload || !emailDraft?.editable || !fileSelection.current) return;
+    if (JSON.stringify(storedReview?.selectedFiles) !== JSON.stringify(fileSelection.current)) {
+      emailDraft.changeReview({ selectedFiles: fileSelection.current });
+    }
+  }, [payload, emailDraft, storedReview]);
 
   // Kept-mounted redesign steps must not show the summary fetched before the
   // Decision page saved its admit date. Don't reset an open review, or repeatedly
   // retry a failed version refresh; the existing Retry action owns that retry.
   useEffect(() => {
     if (!active) { summaryRequestKey.current = ""; return; }
-    if (composerOpen || savingDate || sending) return;
+    if (composerOpen || savingDate || sending || fileUploadPending || fileRefreshNeeded) return;
     const key = `${referralId}:${sourceVersion ?? "entry"}`;
     if (summaryRequestKey.current === key) return;
     summaryRequestKey.current = key;
     void load();
-  }, [active, referralId, sourceVersion, composerOpen, savingDate, sending, load]);
+  }, [active, referralId, sourceVersion, composerOpen, savingDate, sending, fileUploadPending, fileRefreshNeeded, load]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (!admissionDateInFlight.current) return;
@@ -285,7 +314,7 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
   const readyPayload = payload!;
   const sent = Boolean(readyPayload.email.sent_at) || acceptedReferralId === referralId;
   const previewAfterDate = async () => {
-    if (admissionDateInFlight.current || admissionDateConflict) return;
+    if (admissionDateInFlight.current || admissionDateConflict || fileUploadPending || loading || fileRefreshNeeded) return;
     if (admissionDateDraft && plannedAdmissionDateError(admissionDateDraft)) {
       setAdmissionDateError(plannedAdmissionDateError(admissionDateDraft) ?? "");
       return;
@@ -324,12 +353,9 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
       }
       setPayload(next);
       // The generated sheet gets a new ID when the referral version changes.
-      const nextSelected = next.email.admission_packet.files
-        .filter((file) => file.generated || selectedFileIds.includes(file.document_id))
-        .map((file) => file.document_id);
-      setSelectedFileIds(nextSelected);
-      packetRevision.current = next.email.admission_packet.revision;
-      if (reviewFilesEdited.current) emailDraft?.changeReview({ selectedFiles: { revision: next.email.admission_packet.revision, ids: nextSelected } });
+      fileSelection.current = reconcileMeetClientFileSelection(next.email.admission_packet, fileSelection.current);
+      setSelectedFileIds(fileSelection.current.ids);
+      emailDraft?.changeReview({ selectedFiles: fileSelection.current });
       summaryRequestKey.current = `${saved.id}:${sourceVersion === undefined ? "entry" : next.referral.version}`;
       setExampleReviewed(false);
       setReviewedCount(4);
@@ -369,11 +395,18 @@ export default function AssessmentChartWorkspace({ referralId, active = true, so
   const renderReviewBody = (step: number, inline = false) => {
     return step < 4 ? <HandoffReviewStep payload={readyPayload} draft={emailDraft} confirmed={confirmed} onConfirmed={setConfirmed}
           previewButtonRef={previewButtonRef}
-          selectedFileIds={selectedFileIds} onSelectedFileIdsChange={(ids) => { reviewFilesEdited.current = true; setSelectedFileIds(ids); emailDraft?.changeReview({ selectedFiles: { revision: readyPayload.email.admission_packet.revision, ids } }); setConfirmed(false); sendRequest.current = null; }}
+          selectedFileIds={selectedFileIds} onSelectedFileIdsChange={(ids) => {
+            reviewFilesEdited.current = true;
+            fileSelection.current = { revision: readyPayload.email.admission_packet.revision, ids, availableIds: readyPayload.email.admission_packet.files.map(file => file.document_id) };
+            setSelectedFileIds(ids); emailDraft?.changeReview({ selectedFiles: fileSelection.current }); setConfirmed(false); sendRequest.current = null;
+          }}
           admissionDate={admissionDateDraft} onAdmissionDateChange={(date) => { const base = getPlannedAdmissionDate(readyPayload.referral); admissionDateDirty.current = date !== base; reviewDateEdited.current = date !== base; setAdmissionDateDraft(date); emailDraft?.changeReview({ plannedDate: date === base ? null : { base, value: date } }); setAdmissionDateError(""); }}
           admissionDateError={admissionDateError} admissionDateConflict={admissionDateConflict} savingDate={savingDate}
           onReloadDate={() => { admissionDateDirty.current = false; setAdmissionDateConflict(false); setAdmissionDateError(""); void load(); }}
           onBack={inline ? undefined : () => setReviewStep(null)}
+          fileUpload={fileUpload}
+          filesPending={fileUploadPending || loading || fileRefreshNeeded}
+          fileRefresh={fileRefreshNeeded && !loading ? <div role="alert"><p>{error}</p><button type="button" className={styles.textButton} onClick={() => void load(true)}>Refresh files</button></div> : null}
           onOpenFiles={onOpenFiles ? () => { setReviewStep(null); onOpenFiles(); } : undefined}
           onOpenAssessment={onOpenAssessment ? () => { setReviewStep(null); onOpenAssessment(); } : undefined}
           onContinue={() => void previewAfterDate()} />
@@ -678,7 +711,7 @@ function ChartSourceFooter({ report }: { report: AssessmentSummaryReport }) {
   );
 }
 
-function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFileIds, onSelectedFileIdsChange, admissionDate, onAdmissionDateChange, admissionDateError, admissionDateConflict, savingDate, onReloadDate, onBack, onContinue, onOpenFiles, onOpenAssessment, previewButtonRef }: {
+function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFileIds, onSelectedFileIdsChange, admissionDate, onAdmissionDateChange, admissionDateError, admissionDateConflict, savingDate, onReloadDate, onBack, onContinue, onOpenFiles, onOpenAssessment, previewButtonRef, fileUpload, filesPending, fileRefresh }: {
   payload: ChartPayload; draft?: HandoffRecipients; confirmed: boolean;
   onConfirmed: (value: boolean) => void; onBack?: () => void; onContinue: () => void;
   admissionDate: string; onAdmissionDateChange: (value: string) => void; admissionDateError: string;
@@ -686,6 +719,7 @@ function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFil
   selectedFileIds: string[]; onSelectedFileIdsChange: (ids: string[]) => void;
   onOpenFiles?: () => void; onOpenAssessment?: () => void;
   previewButtonRef?: RefObject<HTMLButtonElement | null>;
+  fileUpload?: React.ReactNode; filesPending?: boolean; fileRefresh?: React.ReactNode;
 }) {
   const recipientCheckReady = confirmed && handoffDraftReady(draft) && Boolean(draft.fields.to.length);
   return <div className={styles.composer}>
@@ -696,27 +730,25 @@ function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFil
         <div className={`${styles.reviewContent} ${styles.handoffDate}`}>
           <label className={styles.admissionDateField}>Planned admit date
             <input type="date" value={admissionDate} readOnly={!payload.email.can_edit_recipients} disabled={savingDate || admissionDateConflict || !handoffDraftReady(draft)}
-              onChange={(event) => onAdmissionDateChange(event.target.value)} aria-describedby="handoff-admit-date-help" />
+              onChange={(event) => onAdmissionDateChange(event.target.value)} />
           </label>
-          <p id="handoff-admit-date-help" className={styles.sourceNote}>Required before sending.</p>
+
           {admissionDateError ? <p role="alert" className={styles.notice}>{admissionDateError}</p> : null}
           {admissionDateConflict ? <button type="button" className={styles.textButton} onClick={onReloadDate}>Reload saved date</button> : null}
         </div>
       </div>
       <div className={styles.handoffWorkspace}>
+        <AdmissionPacketReview email={payload.email} referral={payload.referral} selectedFileIds={selectedFileIds} onSelectedFileIdsChange={onSelectedFileIdsChange} onOpenFiles={onOpenFiles} editable={handoffDraftReady(draft) && !filesPending} fileUpload={fileUpload} fileRefresh={fileRefresh} />
         <div className={styles.handoffDocument}>
           <MeetClientMessageEditor workspace summary={payload.report ? { ...payload.report.meetClient, admissionDate } : undefined}
             preview={payload.email.preview} preparedBy={payload.email.prepared_by ?? ""}
             attachments={selectedPacketFiles(payload.email, selectedFileIds).map((file) => file.name)}
             draft={draft} admissionDate={admissionDate} disabled={!payload.email.can_edit_recipients || savingDate} demo={payload.email.example_only} />
         </div>
-        <aside className={styles.handoffTools}>
-          <AdmissionPacketReview email={payload.email} referral={payload.referral} selectedFileIds={selectedFileIds} onSelectedFileIdsChange={onSelectedFileIdsChange} onOpenFiles={onOpenFiles} editable={handoffDraftReady(draft)} />
-          <details className={styles.reviewDisclosure}>
-            <summary>Client summary <span>View the signed assessment details</span></summary>
-            <HandoffSummaryReview report={payload.report} onOpenAssessment={onOpenAssessment} />
-          </details>
-        </aside>
+        <details className={styles.reviewDisclosure}>
+          <summary>Assessment details</summary>
+          <HandoffSummaryReview report={payload.report} onOpenAssessment={onOpenAssessment} />
+        </details>
       </div>
     </div>
     <footer className={`${styles.toolbar} ${styles.reviewToolbar}`}>
@@ -724,9 +756,9 @@ function HandoffReviewStep({ payload, draft, confirmed, onConfirmed, selectedFil
         <label className={styles.confirmation}>
           <input type="checkbox" checked={confirmed} onChange={(event) => onConfirmed(event.target.checked)} disabled={!draft?.fields.to.length || !handoffDraftReady(draft)}
             aria-label="I verified that each recipient is authorized to receive this summary and the packet files." />
-          <span><strong>These recipients are authorized</strong><span>I checked every address. Each person may receive this client’s summary and files.</span></span>
+          <span>These recipients may receive this client’s information.</span>
         </label>
-      <button ref={previewButtonRef} type="button" className={styles.sendButton} disabled={!recipientCheckReady || Boolean(packetSelectionIssue(payload.email, selectedFileIds)) || savingDate || admissionDateConflict || Boolean(admissionDate && plannedAdmissionDateError(admissionDate))} onClick={onContinue}>
+      <button ref={previewButtonRef} type="button" className={styles.sendButton} disabled={filesPending || !recipientCheckReady || Boolean(packetSelectionIssue(payload.email, selectedFileIds)) || savingDate || admissionDateConflict || Boolean(admissionDate && plannedAdmissionDateError(admissionDate))} onClick={onContinue}>
         {savingDate ? "Saving planned date…" : "Preview email"}<ArrowRight size={18} aria-hidden="true" />
       </button>
     </footer>
@@ -752,8 +784,9 @@ function HandoffRecipientReview({ draft, community, editable }: {
       </div>;
 }
 
-function AdmissionPacketReview({ email, referral, selectedFileIds, onSelectedFileIdsChange, onOpenFiles, editable }: {
+function AdmissionPacketReview({ email, referral, selectedFileIds, onSelectedFileIdsChange, onOpenFiles, editable, fileUpload, fileRefresh }: {
   email: ChartPayload["email"]; referral: Referral; selectedFileIds: string[]; onSelectedFileIdsChange: (ids: string[]) => void; onOpenFiles?: () => void; editable: boolean;
+  fileUpload?: React.ReactNode; fileRefresh?: React.ReactNode;
 }) {
   const files = email.admission_packet.files;
   const isLicForm = (file: (typeof files)[number]) => file.category === "LIC 602" || file.category === "LIC 601/603";
@@ -763,7 +796,8 @@ function AdmissionPacketReview({ email, referral, selectedFileIds, onSelectedFil
   const bytes = selected.reduce((total, file) => total + file.byte_size, 0);
   const issue = packetSelectionIssue(email, selectedFileIds);
   return <section data-guide-target="packet-attachments" className={`${styles.attachments} ${styles.packetReview}`} aria-label="Referral packet attachments">
-    <div className={styles.attachmentHeading}><h3>Community files</h3><span><Paperclip size={15} aria-hidden="true" />{selected.length} selected · {formatBytes(bytes)}</span></div>
+    <div className={styles.attachmentHeader}><div className={styles.attachmentHeading}><h3><Paperclip size={23} aria-hidden="true" />Attachments</h3><span>{selected.length} selected · {formatBytes(bytes)}</span></div>{fileUpload}</div>
+    {fileRefresh}
     <ul className={styles.attachmentList}>{rows.map((file) => {
       const groupedLicForms = isLicForm(file);
       const rowFiles = groupedLicForms ? licForms : [file];
@@ -778,20 +812,22 @@ function AdmissionPacketReview({ email, referral, selectedFileIds, onSelectedFil
               for (const item of rowFiles) { if (event.target.checked) next.add(item.document_id); else next.delete(item.document_id); }
               onSelectedFileIdsChange(files.filter((item) => next.has(item.document_id)).map((item) => item.document_id));
             }} />
+          <FileText size={26} aria-hidden="true" />
+          <span className={styles.packetTitle}><strong>{groupedLicForms ? "LIC 601, LIC 602, LIC 603" : file.name}</strong>
+            <small>{groupedLicForms ? `${licForms.length} files · selected together` : file.generated ? "Always included" : file.category}</small>
+            {!groupedLicForms && !file.ready ? <small>Safety review needed before live delivery</small> : null}
+            {file.category === "Medication list" && selectedCount > 0 ? <small>Use a current, signed list.</small> : null}
+          </span>
           </label>
-          {groupedLicForms ? <div className={styles.packetGroup}><strong>LIC 601, LIC 602, LIC 603</strong><small>{licForms.length} {licForms.length === 1 ? "file" : "files"} available · selected together</small>
-            <ul>{licForms.map((item) => <li key={item.document_id}>
-              <a className="block break-all text-[var(--color-link)] underline" href={toPipelinePath(`/api/files/${encodeURIComponent(item.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.name}`}>{item.name}</a>
-              {!item.ready ? <small className="block">Safety review needed before live delivery</small> : null}
-            </li>)}</ul>
-          </div> : <a className={styles.attachment} href={toPipelinePath(file.generated ? `/api/referrals/${referral.id}/admission-summary?download=chart` : `/api/files/${encodeURIComponent(file.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${file.name}`}>
-            <FileText size={23} aria-hidden="true" /><span><strong>{file.name}</strong><small>{file.generated ? "Client data sheet · always included" : file.ready ? `${file.category} · ${formatBytes(file.byte_size)}` : "Safety review needed before live delivery"}</small>{file.category === "Medication list" && selectedCount > 0 ? <small>Use a current, signed list.</small> : null}</span>
-          </a>}
+          {groupedLicForms ? <ul className={styles.packetGroup}>{licForms.map(item => <li key={item.document_id}>
+            <a href={toPipelinePath(`/api/files/${encodeURIComponent(item.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.name}`}><Eye size={20} aria-hidden="true" />{item.name}</a>
+            {!item.ready ? <small>Safety review needed before live delivery</small> : null}
+          </li>)}</ul> : <a className={styles.packetOpen} href={toPipelinePath(file.generated ? `/api/referrals/${referral.id}/admission-summary?download=chart` : `/api/files/${encodeURIComponent(file.document_id)}/download`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${file.name}`}><Eye size={20} aria-hidden="true" />Open</a>}
         </div>
       </li>;
     })}</ul>
     {issue ? <p role="alert">{issue}</p> : null}
-    {onOpenFiles ? <button type="button" className={styles.textButton} onClick={onOpenFiles}>Change packet files</button> : null}
+    {!fileUpload && onOpenFiles ? <button type="button" className={styles.textButton} onClick={onOpenFiles}>Change packet files</button> : null}
   </section>;
 }
 

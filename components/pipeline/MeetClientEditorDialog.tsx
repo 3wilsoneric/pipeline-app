@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Eye, Mail, Paperclip, Plus, Redo2, SpellCheck, Undo2, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Eye, Mail, Paperclip, Plus, Redo2, SpellCheck, Undo2, X } from "lucide-react";
 import type { MeetClientSummary } from "@/lib/assessment/assessment-summary";
 import { meetClientLayout, meetClientSubjectLimit, parseMeetClientMessage, type MeetClientMessage, type MeetClientSectionId } from "@/lib/notifications/meet-client-message";
 import { meetClientSections, meetClientSourceSections, meetClientSectionText, renderMeetClientEmail } from "@/lib/notifications/meet-client-email-template";
@@ -160,7 +160,7 @@ export default function MeetClientEditorDialog({ summary, draft, preparedBy, att
       if (key === "z" || key === "y") { event.preventDefault(); stepHistory(key === "y" || event.shiftKey ? "redo" : "undo"); }
     }} onCancel={(event) => { event.preventDefault(); void close(); }}>
     <header className={styles.header}>
-      <div className={styles.heading}><PipelineIllustration kind="placement" size={48} /><div><h2 id={`${instance}-title`} ref={title} tabIndex={-1}>Edit Meet the Client</h2><p>Layout follows you. Client wording stays here.</p></div></div>
+      <div className={styles.heading}><PipelineIllustration kind="placement" size={48} /><div><h2 id={`${instance}-title`} ref={title} tabIndex={-1}>Edit Meet the Client</h2></div></div>
       <button type="button" className={styles.close} aria-label="Close email editor" disabled={closing} onClick={() => void close()}><X size={22} aria-hidden="true" /></button>
     </header>
     <div className={styles.toolbar}>
@@ -206,18 +206,19 @@ export default function MeetClientEditorDialog({ summary, draft, preparedBy, att
         <div className={styles.previewEnvelope}>
           <Mail size={24} aria-hidden="true" />
           <dl><div><dt>Subject</dt><dd>{rendered.subject}</dd></div></dl>
-          <details className={styles.previewAttachments} onKeyDown={event => { if (event.key === "Escape" && event.currentTarget.open) { event.preventDefault(); event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); } }}><summary><Paperclip size={16} aria-hidden="true" />{attachments.length} {attachments.length === 1 ? "attachment" : "attachments"}<ChevronDown size={16} aria-hidden="true" /></summary>
-            <ul>{attachments.map((name, index) => <li key={`${name}:${index}`}><Paperclip size={14} aria-hidden="true" />{name}</li>)}</ul>
-          </details>
+          <section className={styles.previewAttachments} aria-label="Selected attachments">
+            <h3><Paperclip size={20} aria-hidden="true" />{attachments.length} {attachments.length === 1 ? "attachment" : "attachments"}</h3>
+            <ul>{attachments.map((name, index) => <li key={`${name}:${index}`}><Check size={18} aria-hidden="true" />{name}</li>)}</ul>
+          </section>
         </div>
         <iframe title="Edited Meet the Client email preview" srcDoc={rendered.html} sandbox="" referrerPolicy="no-referrer" className={styles.preview} />
       </div> : null}
     </div>
     <footer className={styles.footer}>
       <div className={styles.saveStatus}>
-        <span role="status" className={styles.draftStatus} data-saved={draft.message === "Handoff draft saved" || undefined}>{draft.message === "Handoff draft saved" ? <Check size={16} aria-hidden="true" /> : null}{draft.message}</span>
+        <span role="status" className={styles.draftStatus} data-saved={draft.message === "Handoff draft saved" || undefined}>{draft.message === "Handoff draft saved" ? <Check size={16} aria-hidden="true" /> : null}{draft.message === "Your saved handoff list" ? "" : draft.message}</span>
         {error || draft.error ? <div role="alert">{error || draft.error} <button type="button" onClick={() => { setError(""); void draft.retry(); }}>Retry saving</button></div> : null}
-        {draft.layoutError ? <div role="alert">{draft.layoutError} <button type="button" onClick={() => void draft.retryLayout()}>Retry layout save</button> <button type="button" onClick={() => void draft.retryLayout(true)}>Use latest default</button></div> : <span role="status">{draft.layoutStatus}</span>}
+        {draft.layoutError ? <div role="alert">{draft.layoutError} <button type="button" onClick={() => void draft.retryLayout()}>Retry layout save</button> <button type="button" onClick={() => void draft.retryLayout(true)}>Use latest default</button></div> : null}
       </div>
       <button type="button" className={styles.done} disabled={closing} onClick={() => void close()}>{closing ? "Saving…" : "Done"}<Check size={18} aria-hidden="true" /></button>
     </footer>

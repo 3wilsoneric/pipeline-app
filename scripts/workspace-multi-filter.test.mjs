@@ -270,6 +270,7 @@ test("PostgreSQL workspace and file filters match the local adapter", { skip: pr
         values (${referral.id}, ${person.person_id}, ${referral.stage}, ${referral.community}, ${referral.workspaceStatus}, ${referral.workspaceOrigin}, ${referral.ownerId}, ${referral.owner}, ${referral.name.toLowerCase()}, ${sql.json(referral)}, ${referral.createdAt}, ${referral.updatedAt}, 'fixture', 'Fixture', 'fixture', 'Fixture')`;
     }
     await verifyAdmittedFilter(loadStore(sql, admissionFilterRecords));
+    await verifyDecisionFilter(loadStore(sql, admissionFilterRecords));
     await sql`truncate table pipeline.referrals cascade`;
     for (const referral of admittedRangeRecords.filter((item) => item.workspaceOrigin === "pipeline")) {
       const [person] = await sql`insert into pipeline.people (display_name) values (${referral.name}) returning person_id`;
@@ -283,3 +284,16 @@ test("PostgreSQL workspace and file filters match the local adapter", { skip: pr
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+
+async function verifyDecisionFilter(store) {
+ for (const decisionOutcome of ['accepted','declined']) {
+  const expected=admissionFilterRecords.filter(r=>r.admissionDecision?.outcome===decisionOutcome).map(r=>r.id).sort((a,b)=>a-b);
+  const ids=[];let cursor;
+  do {const page=await store.listReferrals({workspaceStatus:'all',decisionOutcome,limit:1,cursor});
+   assert.equal(page.total,expected.length);ids.push(...page.referrals.map(r=>r.id));cursor=page.next_cursor;
+  } while(cursor);
+  assert.deepEqual(ids.sort((a,b)=>a-b),expected);
+ }
+}
+test('decision filters match the selected population before totals and pagination',async()=>{await verifyDecisionFilter(loadStore(undefined,admissionFilterRecords));});

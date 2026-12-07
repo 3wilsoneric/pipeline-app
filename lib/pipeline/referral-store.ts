@@ -138,6 +138,8 @@ export type ReferralListOptions = {
   /** Workspaces month browsing includes still-open referrals from earlier months. */
   includeCarryover?: boolean;
   workflowStatus?: ReferralWorkflowStatus;
+  /** Source-owned decision filter; applied before totals and pagination. */
+  decisionOutcome?: AdmissionDecision["outcome"];
   activeOnly?: boolean;
   closedOnly?: boolean;
   /** Internal reporting filter for recorded placement cancellations. */
@@ -1495,6 +1497,7 @@ async function listPostgresReferrals(options: ReferralListOptions = {}): Promise
   const includeCarryover = options.includeCarryover === true;
   const throughMonth = currentWorkspaceMonth();
   const workflowStatus = options.workflowStatus ?? null;
+  const decisionOutcome = options.decisionOutcome ?? null;
   const activeOnly = options.activeOnly === true;
   const closedOnly = options.closedOnly === true;
   const placementCancelled = options.placementCancelled === true;
@@ -1590,6 +1593,7 @@ async function listPostgresReferrals(options: ReferralListOptions = {}): Promise
           )
         )
         and (${workflowStatus}::text is null or r.workflow_status = ${workflowStatus})
+        and (${decisionOutcome}::text is null or r.data->'admissionDecision'->>'outcome' = ${decisionOutcome})
         and (${activeOnly} = false or (r.closed_at is null and not r.assumed_admitted))
         and (${closedOnly} = false or r.closed_at is not null or r.assumed_admitted)
         and (${placementCancelled} = false or jsonb_typeof(r.data->'placementCancellation') = 'object')
@@ -3403,6 +3407,7 @@ function matchesReferralWork(referral: Referral, options: ReferralListOptions) {
     referral.actualAdmissionDate > options.pipelineAdmittedBetween.through
   )) return false;
   if (options.workflowStatus && referral.workflowStatus !== options.workflowStatus) return false;
+  if (options.decisionOutcome && referral.admissionDecision?.outcome !== options.decisionOutcome) return false;
   if (options.activeOnly && (isClosedStage(referral.stage) || referral.workflowStatus === "closed" || assumedAdmissionDate(referral))) return false;
   if (options.closedOnly && !isClosedStage(referral.stage) && referral.workflowStatus !== "closed" && !assumedAdmissionDate(referral)) return false;
   if (options.placementCancelled && !referral.placementCancellation) return false;

@@ -1,8 +1,7 @@
-import { BookOpen, Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import styles from "./AssessmentInterviewFields.module.css";
 
-import { getAssessmentFieldWritingSpec } from "@/lib/assessment/assessment-field-writing-spec";
 import { isHistoryOverviewField } from "@/lib/assessment/assessment-history";
 import { AssessmentHistoryTimeline } from "@/components/pipeline/AssessmentHistoryTimeline";
 import {
@@ -168,7 +167,7 @@ function TextareaAssessmentField({ id, definition, question, value, readOnly, on
     const next = isList ? listFromLines(text) : isHistoryOverviewField(definition.key) ? text : text || null;
     if (isList) setListEdit({ source: fieldStringValue(next), text });
     onChange(next);
-  }} onBlur={() => setListEdit(null)} placeholder={question.placeholder ?? (isList ? "One item per line" : "Enter assessment detail")} className="w-full resize-y border border-[#c9ceca] bg-white px-3 py-2 text-[12px] leading-5 outline-none placeholder:text-[#a3a3a3] focus:border-[#0f8b73] read-only:bg-[#f4f6f5]" /><AssessmentFieldWritingGuidePanel field={definition.key} /></>;
+  }} onBlur={() => setListEdit(null)} placeholder={question.placeholder ?? (isList ? "One item per line" : "Enter assessment detail")} className="w-full resize-y border border-[#c9ceca] bg-white px-3 py-2 text-[12px] leading-5 outline-none placeholder:text-[#a3a3a3] focus:border-[#0f8b73] read-only:bg-[#f4f6f5]" /></>;
 }
 
 function BasicAssessmentField({ id, definition, question, value, readOnly, onChange }: AssessmentFieldControlProps) {
@@ -214,48 +213,6 @@ export function PracticeAssessmentReview({ review }: { review: ReturnType<typeof
         <p className="mt-2 text-[11px] leading-5 text-[#59645f]">{review.sectionsReady.join(" · ") || "None yet"}</p>
       </div>
     </section>
-  );
-}
-
-export function AssessmentFieldWritingGuidePanel({ field, initiallyOpen }: { field: AssessmentToolFieldKey; initiallyOpen?: boolean }) {
-  const specification = getAssessmentFieldWritingSpec(field);
-  if (!specification) return null;
-
-  return (
-    <details open={initiallyOpen} className={styles.writingGuide}>
-      <summary data-guide-target="assessment-answer-help" aria-label={`Language Lab for ${specification.label}`}>
-        <span className={styles.guideLabel}><BookOpen size={18} aria-hidden="true" /> Language Lab</span>
-        <span className={styles.guideHint}>{specification.formatLabel} · {specification.lengthGuidance}</span>
-        <ChevronDown size={18} aria-hidden="true" className={styles.guideChevron} />
-      </summary>
-      <div className={styles.guideContent}>
-        <AssessmentFieldWritingGuide specification={specification} />
-      </div>
-    </details>
-  );
-}
-
-function AssessmentFieldWritingGuide({ specification }: { specification: NonNullable<ReturnType<typeof getAssessmentFieldWritingSpec>> }) {
-  return (
-    <>
-      <div className={styles.guideFormat}>
-        <h4>Use this order</h4>
-        <p>{specification.formatTemplate}</p>
-      </div>
-      <div className={styles.guideSections}>
-        <div>
-          <h4>Include</h4>
-          <ul>
-            {specification.requiredElements.map((item) => <li key={item}><Check size={16} aria-hidden="true" /><span>{item}</span></li>)}
-          </ul>
-        </div>
-        <div>
-          <h4>Example format</h4>
-          <p>{specification.strongExample}</p>
-        </div>
-      </div>
-      <p className={styles.guideGuardrail}>{specification.guardrail}</p>
-    </>
   );
 }
 

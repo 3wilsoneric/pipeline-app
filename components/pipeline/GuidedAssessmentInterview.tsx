@@ -8,7 +8,6 @@ import AssessmentViewToggle from "@/components/pipeline/AssessmentViewToggle";
 import AssignedWorkButton from "@/components/pipeline/AssignedWorkButton";
 import FeedbackCue from "@/components/pipeline/FeedbackCue";
 import { DemoAssessmentControls } from "@/components/pipeline/DemoAssessmentLabButton";
-import { AssessmentFieldWritingGuidePanel } from "@/components/pipeline/AssessmentInterviewFields";
 import { AssessmentHistoryTimeline } from "@/components/pipeline/AssessmentHistoryTimeline";
 import { extractionOwnedFields, latestPendingProvenance } from "@/components/pipeline/assessment-workspace-state";
 import type { PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
@@ -325,7 +324,6 @@ export function GuidedAssessmentField({
   onChange,
   onReview,
   onUnableReasonChange,
-  writingGuideInitiallyOpen,
 }: {
   question: AssessmentInterviewQuestion;
   definition: AssessmentToolFieldDefinition;
@@ -339,7 +337,6 @@ export function GuidedAssessmentField({
   onChange: (value: AssessmentToolData[AssessmentToolFieldKey]) => void;
   onReview: (action: "accept" | "reject") => void;
   onUnableReasonChange: (reason: string) => void;
-  writingGuideInitiallyOpen?: boolean;
 }) {
   const id = `guided-assessment-${definition.key}`;
 
@@ -360,7 +357,6 @@ export function GuidedAssessmentField({
         onUnableReasonChange={onUnableReasonChange}
       />
       <GuidedFieldHelp primary={primary} help={question.help} />
-      {question.control === "textarea" ? <AssessmentFieldWritingGuidePanel field={definition.key} initiallyOpen={writingGuideInitiallyOpen} /> : null}
     </div>
   );
 }

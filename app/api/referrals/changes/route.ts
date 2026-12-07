@@ -1,4 +1,5 @@
 import { requirePipelineUser } from "@/lib/auth/pipeline-auth";
+import { getAssessmentStoreRevision } from "@/lib/assessment/assessment-store";
 import { jsonError } from "@/lib/extraction/contracts";
 import { withApiLogging } from "@/lib/observability/api-logging";
 import { getReferralStoreRevision, requireReferralStore } from "@/lib/pipeline/referral-store";
@@ -17,8 +18,12 @@ export async function GET(request: Request) {
     const after = Number(rawAfter);
     if (!Number.isSafeInteger(after) || after < 0) return jsonError("after is outside the supported range.");
 
-    const sequence = await getReferralStoreRevision();
-    return Response.json({ changed: sequence > after, sequence }, {
+    // Assessment completion/signing can change a card without changing its
+    // referral workflow value. Include both stores without loading any records.
+    const [sequence, assessmentSequence] = await Promise.all([
+      getReferralStoreRevision(), getAssessmentStoreRevision(),
+    ]);
+    return Response.json({ changed: sequence > after, sequence, assessment_sequence: assessmentSequence }, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });
   });

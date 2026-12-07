@@ -839,3 +839,52 @@ Keep the file selector, manual exclusions, data sheet rule, saved history, and
 send/retry behavior unchanged. No new confirmation, click, or consent is added.
 Use the existing typography, status, border and control-size tokens; stack the
 file list on phones. This is presentation only.
+
+### Add files during handoff (owner, 2026-12-03)
+
+Community files includes an outlined Add files control using the existing file
+label/preview dialog and workspace upload queue. Uploads stay in the handoff;
+newly uploaded files are selected, and previously selected or excluded files keep
+their state across inventory refreshes. The Files tool still manages originals.
+Upload failures retain queued files and offer Retry upload beside the control.
+Preview waits for uploads and a current attachment list. File safety checks,
+the required data sheet, exact prepared preview, and explicit sending remain.
+
+Selection drafts now retain the inventory IDs that were visible when choosing
+files. Older saved drafts lack that information, so a changed revision still uses
+the former defaults until the draft has been opened and saved by this version.
+Revisit only if recovering those legacy exclusions is required; they cannot be
+reconstructed from a revision hash and selected IDs alone.
+
+### Optional upload titles (owner, 2026-12-03)
+
+Keep the required Document type dropdown and its existing choices in Label your
+files. Add an optional Title input beside it using the same control tokens; stack
+the fields on phones. This addresses scanner names that do not explain a file.
+The title controls the visible and attachment filename, preserving the original
+extension and storing the original filename separately. An empty title retains
+the original name. Labels still organize files and drive defaults; a title never
+changes the document type or verifies its contents. Every uploaded category stays
+available in Community files, with unsafe or unavailable contents visibly blocked.
+
+Titles are chosen before upload. Existing file renaming is outside this change;
+add it only if users need to retitle documents already stored.
+
+### Visible working controls and touch cleanup (owner, 2026-12-04)
+
+Apply the approved client-workflow audit on desktop, tablet and phone. Handoff
+orders recipients and date, permanently open Attachments, then the message.
+The whole file label selects it; a separate Open action previews/downloads it.
+Preserve grouped LIC selection, mandatory data sheet, saved exclusions, uploads,
+readiness checks, recipient consent and the exact final send snapshot.
+Both editor preview and final send preview keep selected filenames visible.
+The editor preview remains a writing tool; the final preview remains the send
+boundary, so this presentation pass does not change the workflow.
+
+Remove Language Lab controls from preparation and interview, duplicate visible
+assessment section headings, routine manual-answer provenance text, repeated
+intake titles/counts and explanatory upload/editor boilerplate. Keep accessible
+section anchors, clinical question help, source-document provenance, errors,
+recovery, conditional fields and all answer/saving semantics. Use existing
+48/56px control tokens and readable filename wrapping. No database, delivery,
+authorization or assessment-rule changes.

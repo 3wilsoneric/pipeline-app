@@ -4,7 +4,7 @@ import { fetchCurrentPipelineUser } from "@/lib/auth/authenticated-fetch";
 import { currentOfflineRecoverySessionId, isActiveOtherRecoverySession, loadOfflineReferralDrafts, removeOfflineReferralDraft, saveOfflineReferralDraft } from "@/lib/offline/offline-assessment-store";
 import { parsePipelineReferralDraft, type PipelineReferralDraft } from "@/lib/pipeline/user-workspace-state-types";
 import type { ReferralRecoveryDraftKey } from "@/lib/pipeline/referral-draft-recovery";
-import { isReferralDocumentCategory, type LabeledReferralFile } from "@/lib/pipeline/referral-document-labels";
+import { isReferralDocumentCategory, type LabeledReferralFile, type TitledReferralFile } from "@/lib/pipeline/referral-document-labels";
 
 export type ReferralLocalRecovery = {
   draft: PipelineReferralDraft;
@@ -14,7 +14,7 @@ export type ReferralLocalRecovery = {
   additionalFiles: LabeledReferralFile[];
 };
 
-type FileDescription = { key: string; name: string; type: string; size: number; lastModified: number; category?: LabeledReferralFile["category"] };
+type FileDescription = { key: string; name: string; originalFilename?: string; type: string; size: number; lastModified: number; category?: LabeledReferralFile["category"] };
 type RecoveryHeader = { reference: string; sessionId?: string; draft: PipelineReferralDraft; ownerPrincipalId: string; files: FileDescription[] };
 
 // File bytes and their identifying metadata share the encrypted, expiring record.
@@ -26,6 +26,7 @@ export function encodeReferralRecovery(reference: ReferralRecoveryDraftKey, reco
   const header: RecoveryHeader = {
     reference: String(reference ?? "new"), ...(sessionId ? { sessionId } : {}), draft: recovery.draft, ownerPrincipalId: recovery.ownerPrincipalId,
     files: entries.map(([key, file]) => ({ key, name: file.name, type: file.type, size: file.size, lastModified: file.lastModified,
+      ...((file as TitledReferralFile).originalFilename ? { originalFilename: (file as TitledReferralFile).originalFilename } : {}),
       ...(key.startsWith("additional:") ? { category: recovery.additionalFiles[Number(key.slice(11))].category } : {}),
     })),
   };
@@ -46,7 +47,11 @@ export function decodeReferralRecovery(buffer: ArrayBuffer): ReferralLocalRecove
   let offset = boundary + 1;
   for (const entry of header.files) {
     if (!Number.isSafeInteger(entry.size) || entry.size < 0 || offset + entry.size > bytes.length) throw new Error("A pending file is incomplete.");
-    const file = new File([buffer.slice(offset, offset + entry.size)], entry.name, { type: entry.type, lastModified: entry.lastModified });
+    const file: TitledReferralFile = new File([buffer.slice(offset, offset + entry.size)], entry.name, { type: entry.type, lastModified: entry.lastModified });
+    if (entry.originalFilename !== undefined) {
+      if (typeof entry.originalFilename !== "string" || !entry.originalFilename.trim() || entry.originalFilename.length > 240) throw new Error("A pending file has an invalid original filename.");
+      file.originalFilename = entry.originalFilename;
+    }
     offset += entry.size;
     if (entry.key === "packet") result.initialPacket = file;
     else if (entry.key.startsWith("document:")) result.pendingDocuments[entry.key.slice(9)] = file;

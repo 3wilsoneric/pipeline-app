@@ -1,4 +1,7 @@
 .surface { --drop-background: var(--color-card-warm); --drop-border: var(--color-paper-rule); margin-bottom: 20px; color: var(--color-ink); }
+.addFiles { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--spacing-control); padding: 8px 12px; border: 1px solid var(--color-control-border); border-radius: var(--radius-input); background: var(--color-paper); color: var(--color-link); font: inherit; font-size: var(--text-label); font-weight: 600; cursor: pointer; }
+.addFiles:hover:enabled, .surface[data-file-drag-active] .addFiles { background: var(--color-card-warm); }
+.addFiles:disabled { opacity: .5; cursor: wait; }
 .compact { margin-bottom: 16px; border: 1px solid #d8e0dc; border-radius: 8px; background: #fff; }
 .compact .dropzone { gap: 12px; padding: 10px 16px; border: 0; border-radius: 8px 8px 0 0; }
 .compact .uploadIcon { width: 36px; height: 40px; }
@@ -47,7 +50,7 @@
 .dialog header p { margin: 8px 0 0; font-size: var(--text-value); line-height: 1.5; color: var(--color-ink-muted); }
 .dialog button { min-height: var(--spacing-control); min-width: var(--spacing-control); flex-shrink: 0; cursor: pointer; border-radius: var(--radius-input); display: inline-flex; align-items: center; justify-content: center; font-size: var(--text-value); font-weight: 600; }
 .dialog button:hover:enabled { background: var(--color-segment); }
-.rows { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 24px; }
+.rows { min-height: 0; overflow-y: auto; scroll-padding-block: 16px; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 24px; }
 .row { display: grid; grid-template-columns: 28px minmax(0, 1fr) minmax(220px, 280px) var(--spacing-control); align-items: center; gap: 16px; padding: 24px 0; border-bottom: 1px solid var(--color-paper-rule); }
 .fileIcon { color: var(--color-slate); }
 .filename { overflow-wrap: anywhere; min-width: 0; }
@@ -62,7 +65,9 @@
 .textPreview { max-height: 50dvh; overflow: auto; margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--text-value); line-height: 1.6; }
 .previewMessage { margin: 0; padding: 16px; color: var(--color-ink-muted); font-size: var(--text-label); line-height: 1.5; }
 .row label span { display: block; margin-bottom: 8px; font-size: var(--text-label); font-weight: 600; color: var(--color-ink-muted); }
-.row select { width: 100%; min-height: var(--spacing-action); border: 1px solid var(--color-control-border); border-radius: var(--radius-input); background: var(--color-paper); padding: 12px; color: var(--color-ink); font-size: var(--text-value); }
+.fileFields { display: grid; gap: 12px; min-width: 0; }
+.fileFields p { margin: 0; font-size: var(--text-label); color: var(--color-ink-muted); }
+.row select, .row input { width: 100%; min-width: 0; min-height: var(--spacing-action); border: 1px solid var(--color-control-border); border-radius: var(--radius-input); background: var(--color-paper); padding: 12px; color: var(--color-ink); font-size: var(--text-value); }
 .notice { flex: none; margin: 0; padding: 16px 24px; color: var(--color-ink-muted); font-size: var(--text-label); line-height: 1.6; background: var(--color-card-warm); }
 .dialog footer { display: flex; flex: none; align-items: center; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--color-control-border); background: var(--color-paper); }
 .dialog footer > span { margin-right: auto; font-size: var(--text-label); color: var(--color-ink-muted); }
@@ -84,7 +89,7 @@
   .dialog header { padding: 20px 16px 16px; }
   .rows { padding: 0 16px; }
   .row { grid-template-columns: 24px minmax(0, 1fr) var(--spacing-control); gap: 12px; }
-  .row label { grid-column: 1 / -1; grid-row: 2; }
+  .row .fileFields { grid-column: 1 / -1; grid-row: 2; }
   .row > button { grid-column: 3; grid-row: 1; }
   .row select { font-size: var(--text-value); }
   .notice, .dialog footer { padding: 12px 16px; }

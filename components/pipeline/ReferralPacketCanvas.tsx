@@ -30,6 +30,7 @@ import {
 
 import { pipelineCommunities, type PipelineCommunity } from "@/lib/pipeline/community-config";
 import { assumedAdmissionDate, getPlannedAdmissionDate, handoffWorkspaceView } from "@/lib/pipeline/admission-lifecycle";
+import { DUE_AWAITING_CENSUS_LABEL } from "@/lib/pipeline/admission-confirmation";
 import { formatProfileDate } from "@/lib/pipeline/client-profile-presentation";
 import { workflowStatusLabels } from "@/lib/pipeline/workflow-status";
 import { formatPhoneForEntry } from "@/lib/pipeline/phone-display";
@@ -50,13 +51,13 @@ import ReferralWorkflowPanel from "@/components/pipeline/ReferralWorkflowPanel";
 import { usePipelineShell } from "@/components/pipeline/pipeline-shell-context";
 import TransferredWorkspaceChart from "@/components/pipeline/TransferredWorkspaceChart";
 import StartReferralFromChart from "@/components/pipeline/StartReferralFromChart";
-import { ClientChartFrame, ClientChartHeader, ChartBand } from "@/components/pipeline/ClientMedicalChart";
+import { ClientChartFrame, ChartBand } from "@/components/pipeline/ClientMedicalChart";
 import folderStyles from "./ClientFolder.module.css";
 import { usePhoneAssessment } from "./use-phone-layout";
 import { ClientNotesButton } from "@/components/pipeline/ClientNotes";
 import workspaceFolderStyles from "./ReferralWorkspaceFolder.module.css";
 import intakeFormStyles from "./ReferralIntakeForm.module.css";
-import type { AssessmentListResponse, PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
+import { assessmentProgressLabel, assessmentReviewLabel, type AssessmentListResponse, type PipelineAssessmentRecord } from "@/lib/assessment/assessment-records";
 import { hasActiveAssessmentSchedule } from "@/components/pipeline/assessment-workspace-state";
 import DeleteWorkspaceDialog from "@/components/pipeline/DeleteWorkspaceDialog";
 import ActionDetailDialog from "@/components/pipeline/ActionDetailDialog";
@@ -78,6 +79,7 @@ import type { ReferralCreateInput, ReferralPatch } from "@/lib/pipeline/referral
 import {
   fetchCurrentPipelineUser,
   fetchPipelineJson,
+  usePipelineDataGeneration,
   PipelineApiError,
   type PipelineCurrentUser,
 } from "@/lib/auth/authenticated-fetch";
@@ -415,6 +417,7 @@ export default function ReferralPacketCanvas({
   onOpenAssignedWork,
 }: ReferralPacketCanvasProps = {}) {
   const designV2 = useDesignV2();
+  const dataGeneration = usePipelineDataGeneration();
   const phone = usePhoneAssessment();
   const [fields, setFields] = useState<Record<FieldKey, PacketField>>(() => ({
     ...initialFields,
@@ -1459,7 +1462,7 @@ export default function ReferralPacketCanvas({
       window.clearInterval(interval);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [editableReferralId]);
+  }, [editableReferralId, dataGeneration]);
 
   useEffect(() => {
     const referralId = editableReferralId;
@@ -1525,11 +1528,13 @@ export default function ReferralPacketCanvas({
     if (loadedReferralRef.current) void queueFileUpload(async () => {
       const current = loadedReferralRef.current;
       if (!current) return;
-      await uploadAdditionalFiles(current, files);
-      if (Object.keys(pendingDocumentsRef.current).length === 0 && additionalFilesRef.current.length === 0) {
-        dirtyKeysRef.current.delete("documents");
-        setDirtyKeys(new Set(dirtyKeysRef.current));
-      }
+      const snapshot = captureReferralSaveSnapshot(new Set(["documents"]),
+        currentDraftValues(fieldsRef.current, conservedRef.current, tagsInputRef.current, documentsRef.current, initialPacketRef.current),
+        initialPacketCategoryRef.current, pendingDocumentsRef.current);
+      const saved = await uploadAdditionalFiles(current, files);
+      // Retire the recovery copy through the same completion path as a chart save.
+      // It keeps newer field edits and any other queued uploads recoverable.
+      await finishReferralSave(saved, snapshot, true);
       setSavedAt("Files uploaded");
     }).catch((error) => setSaveError(error instanceof Error ? error.message : "File upload failed. Retry Save."));
   };
@@ -1537,12 +1542,14 @@ export default function ReferralPacketCanvas({
   const uploadAdditionalFiles = async (referral: Referral, files: LabeledReferralFile[]) => {
     if (!files.length) return referral;
     let latest = referral;
+    const addedDocumentIds: string[] = [];
     try {
       for (const entry of files) {
         const { file, category } = entry;
         setSavedAt(`Uploading ${file.name}...`);
         const result = await uploadReferralSupportingDocument(referral, file, category);
         if (!result.documents?.length) throw new Error(`${file.name} uploaded without a document record. Check the file list before retrying.`);
+        addedDocumentIds.push(...result.documents.map(document => document.document_id));
         const remaining = additionalFilesRef.current.filter((queued) => queued !== entry);
         additionalFilesRef.current = remaining;
         setAdditionalFiles(remaining);
@@ -1576,6 +1583,9 @@ export default function ReferralPacketCanvas({
         if (loadedReferralRef.current?.id === referral.id) setSaveAlert(fileChartRefreshWarning);
         latest = loadedReferralRef.current?.id === referral.id ? loadedReferralRef.current : referral;
       }
+      if (addedDocumentIds.length) window.dispatchEvent(new CustomEvent("pipeline:documents-changed", {
+        detail: { referralId: referral.id, refreshChart: false, addedDocumentIds },
+      }));
     }
     return latest;
   };
@@ -2907,10 +2917,11 @@ export default function ReferralPacketCanvas({
             ) : null
   );
 
-  const renderDocumentUpload = (collapsible: boolean, showChecklist = true) => (
+  const renderDocumentUpload = (collapsible: boolean, showChecklist = true, uploadOnly = false) => (
     <ReferralDocumentUpload
-      readOnly={readOnly || draftRecoveryLoading}
+      readOnly={readOnly || draftRecoveryLoading || uploadOnly && !handoff.editable}
       collapsible={collapsible}
+      uploadOnly={uploadOnly}
       queued={[
         ...(initialPacket ? [{ file: initialPacket, category: initialPacketCategory }] : []),
         ...Object.entries(pendingDocuments).map(([id, file]): LabeledReferralFile => {
@@ -2923,12 +2934,13 @@ export default function ReferralPacketCanvas({
       filesLoading={workspaceFilesLoading}
       filesError={workspaceFilesError}
       onRetryFiles={() => setWorkspaceFilesRevision((revision) => revision + 1)}
-      onAdd={addLabeledFiles}
+      onAdd={uploadOnly ? attachAdditionalFiles : addLabeledFiles}
       onRemove={removeQueuedFile}
       uploading={isSaving || uploadingDocumentIds.size > 0}
     >
+      {uploadOnly && saveError ? <div role="alert"><p>{saveError}</p><button type="button" className={intakeFormStyles.checklistToggle} disabled={isSaving || uploadingDocumentIds.size > 0} onClick={() => void saveWorkspaceDraft()}>Retry upload</button></div> : null}
       {historicalReadOnly ? <p className="text-sm text-[#52655d]">Files in this imported chart can be opened and downloaded. Add new files to the current referral.</p> : null}
-      {renderPacketReview()}
+      {!uploadOnly ? renderPacketReview() : null}
       {showChecklist ? <>
         <button type="button" className={intakeFormStyles.checklistToggle}
           aria-expanded={documentChecklistOpen}
@@ -2969,6 +2981,8 @@ export default function ReferralPacketCanvas({
                 onReferralChange={applyConfirmedWorkflowReferral}
                 onSendingChange={(sending) => { emailSendingRef.current = sending; setEmailSending(sending); }}
                 emailDraft={handoff}
+                fileUpload={displayedPage === "email" ? renderDocumentUpload(false, false, true) : undefined}
+                fileUploadPending={uploadingDocumentIds.size > 0 || additionalFiles.length > 0}
                 onOpenIntake={() => void navigatePage(1)}
                 onOpenFiles={() => void navigatePage("files")} onOpenAssessment={() => void navigatePage(2, undefined, "review")}
                 onOpenDecision={() => void navigatePage("workflow")}
@@ -3138,12 +3152,10 @@ export default function ReferralPacketCanvas({
             </aside>
             <div className={intakeFormStyles.intakePaper}>
             <ClientChartFrame label="Referral intake chart">
-              <ClientChartHeader title={<><PipelineIllustration kind="intake" size={36} /><span>{loadedReferral ? "Referral details" : "Referral intake"}</span></>}>
-                <section aria-label="Intake completion" className={intakeFormStyles.progress}>
-                  <div><span>Intake details</span><strong>{fieldCount} of {visibleChartFieldKeys.length} recorded</strong></div>
-                  <progress aria-label="Intake details recorded" max={visibleChartFieldKeys.length} value={fieldCount} aria-valuetext={`${fieldCount} of ${visibleChartFieldKeys.length} intake details recorded`} />
-                </section>
-              </ClientChartHeader>
+              <section aria-label="Intake completion" className={intakeFormStyles.progress}>
+                <div><strong>{fieldCount} of {visibleChartFieldKeys.length} details recorded</strong></div>
+                <progress aria-label="Intake details recorded" max={visibleChartFieldKeys.length} value={fieldCount} aria-valuetext={`${fieldCount} of ${visibleChartFieldKeys.length} intake details recorded`} />
+              </section>
               <div className="min-w-0" onFocusCapture={focusIntakeCell} onBlur={blurIntakeCell}>
                 <ChartSection title="Identity" complete={countCompleteFields(fields, ["name", "dob", "gender", "ssn"])} total={4}>
                   <div className="grid gap-px bg-[#bfcac5] sm:grid-cols-2 xl:grid-cols-5">
@@ -3285,6 +3297,7 @@ export default function ReferralPacketCanvas({
                   <button type="button" onClick={() => void navigatePage(3)} className="min-h-11 rounded-md bg-[#087d66] px-6 text-[14px] font-semibold text-white">Done</button>
                 </div> : <ChartCompletionRail
                   assessmentSummary={assessmentSummary}
+                  referral={loadedReferral}
                   continuing={isSaving}
                   hasReferral={Boolean(loadedReferral) || trainingIntakeMode}
                   onContinue={() => void continueToAssessment()}
@@ -3627,22 +3640,25 @@ type StepDetails = Partial<Record<string, StepDetail>>;
 
 // Dates describe recorded events, never completion inferred from the page being viewed.
 function workspaceStepDetails(referral: Referral | null, assessment: {
-  assessmentId?: string; signedAt?: string | null; startedAt?: string | null;
+  assessmentId?: string; status?: string; signedAt?: string | null; startedAt?: string | null;
   scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"];
 }): StepDetails {
   if (!referral) return {};
   const decision = referral.admissionDecision;
   const plannedDate = getPlannedAdmissionDate(referral);
   const status = assumedAdmissionDate(referral) ? "admitted" : referral.workflowStatus;
+  const reviewLabel = assessmentReviewLabel(referral, assessment.assessmentId);
   const details: StepDetails = {
     3: { label: workflowStatusLabels.ready_to_schedule, date: referral.createdAt },
     workflow: decision
       ? { label: workflowStatusLabels[decision.outcome], date: decision.decidedAt, neutral: decision.outcome === "declined" }
-      : { label: status && ["recommendation_submitted", "changes_requested", "decision_pending"].includes(status) ? workflowStatusLabels[status] : "Decision not recorded" },
+      : { label: reviewLabel ?? "Decision not recorded" },
     email: referral.placementCancellation
       ? { label: "Did not move in", date: referral.placementCancellation.cancelledAt, neutral: true }
       : status === "admitted"
-        ? { label: workflowStatusLabels.admitted, date: referral.actualAdmissionDate || assumedAdmissionDate(referral) }
+        ? assumedAdmissionDate(referral)
+          ? { label: DUE_AWAITING_CENSUS_LABEL, date: assumedAdmissionDate(referral) }
+          : { label: workflowStatusLabels.admitted, date: referral.actualAdmissionDate }
         : status === "closed"
           ? { label: workflowStatusLabels.closed, neutral: true }
           : plannedDate
@@ -3650,7 +3666,7 @@ function workspaceStepDetails(referral: Referral | null, assessment: {
             : { label: "Meet the Client" },
   };
   if (assessment.assessmentId) details[2] = {
-    label: assessmentRailStatus(assessment),
+    label: assessmentRailStatus(assessment, referral),
     date: assessment.signedAt || assessment.startedAt || (hasActiveAssessmentSchedule({ scheduled_start_at: assessment.scheduledStartAt, schedule_status: assessment.scheduleStatus }) ? assessment.scheduledStartAt : null),
   };
   return details;
@@ -3659,13 +3675,13 @@ function workspaceStepDetails(referral: Referral | null, assessment: {
 type StepState = "done" | "active" | "todo";
 type StepProgress = Partial<Record<string, StepState>>;
 
-// Visual progress uses the assessment's signature independently of the referral's decision status.
-function workspaceStepProgress(status: Referral["workflowStatus"], assessment: { assessmentId?: string; signedAt?: string | null }): StepProgress {
+// Assessment progress follows its own recorded completion, not the referral outcome.
+function workspaceStepProgress(status: Referral["workflowStatus"], assessment: { assessmentId?: string; status?: string; scheduleStatus?: PipelineAssessmentRecord["schedule_status"]; signedAt?: string | null }): StepProgress {
   const decisionDone = ["approved_for_placement", "accepted", "admitted", "declined", "closed"];
   const decisionActive = ["recommendation_submitted", "changes_requested", "decision_pending"];
   const finishDone = ["admitted", "closed"];
   const state = (done: string[], active: string[]): StepState => status && done.includes(status) ? "done" : status && active.includes(status) ? "active" : "todo";
-  return { 2: assessment.signedAt ? "done" : assessment.assessmentId ? "active" : "todo", workflow: state(decisionDone, decisionActive), email: state(finishDone, ["approved_for_placement", "accepted"]) };
+  return { 2: assessment.signedAt || assessment.status === "complete" || assessment.scheduleStatus === "completed" ? "done" : assessment.assessmentId ? "active" : "todo", workflow: state(decisionDone, decisionActive), email: state(finishDone, ["approved_for_placement", "accepted"]) };
 }
 
 function WorkspaceSaveStatus({ status, error, createdWorkspaceId, referralId, hasReferral, saving, dirtyCount, queuedFileCount, onRetry, retryLabel = "Retry saving" }: {
@@ -3789,8 +3805,6 @@ function WorkspaceAssignedWorkControl({ referral, available, onOpen, disabled }:
 
 export function ChartSection({
   title,
-  complete,
-  total,
   children,
 }: {
   title: string;
@@ -3800,7 +3814,7 @@ export function ChartSection({
 }) {
   return (
     <section data-guide-target={chartGuideTarget(title)} aria-label={`${title} chart section`}>
-      <ChartBand title={title} detail={`${complete} / ${total}`}>{children}</ChartBand>
+      <ChartBand title={title}>{children}</ChartBand>
     </section>
   );
 }
@@ -3814,6 +3828,7 @@ function chartGuideTarget(title: string) {
 
 function ChartCompletionRail({
   assessmentSummary,
+  referral,
   continuing,
   hasReferral,
   onContinue,
@@ -3828,12 +3843,13 @@ function ChartCompletionRail({
     startedAt?: string | null;
     signedAt?: string | null;
   };
+  referral: Referral | null;
   continuing: boolean;
   hasReferral: boolean;
   onContinue: () => void;
 }) {
   const action = assessmentRailAction(assessmentSummary);
-  const status = assessmentRailStatus(assessmentSummary);
+  const status = assessmentRailStatus(assessmentSummary, referral);
 
   return (
     <div className={intakeFormStyles.continueRow}>
@@ -3851,9 +3867,10 @@ function ChartCompletionRail({
 }
 
 function assessmentRailAction(
-  summary: { signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] },
+  summary: { status?: string; signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] },
 ) {
   return assessmentOpenLabel({
+    status: summary.status,
     signed_at: summary.signedAt ?? null,
     started_at: summary.startedAt ?? null,
     scheduled_start_at: summary.scheduledStartAt ?? null,
@@ -3861,10 +3878,8 @@ function assessmentRailAction(
   });
 }
 
-function assessmentRailStatus(summary: { signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] }) {
-  if (summary.signedAt) return "Signed";
-  if (summary.startedAt) return "In progress";
-  return hasActiveAssessmentSchedule({ scheduled_start_at: summary.scheduledStartAt, schedule_status: summary.scheduleStatus }) ? "Scheduled" : "Not scheduled";
+function assessmentRailStatus(summary: { assessmentId?: string; status?: string; signedAt?: string | null; startedAt?: string | null; scheduledStartAt?: string | null; scheduleStatus?: PipelineAssessmentRecord["schedule_status"] }, referral?: Referral | null) {
+  return assessmentProgressLabel({ assessment_id: summary.assessmentId, status: summary.status, signed_at: summary.signedAt, started_at: summary.startedAt, scheduled_start_at: summary.scheduledStartAt, schedule_status: summary.scheduleStatus }, referral);
 }
 
 function ChartStatusRow({ label, value }: { label: string; value: string }) {

@@ -308,6 +308,14 @@ export async function listAssessments(options: AssessmentListOptions = {}) {
   return getAssessmentStore().list(options);
 }
 
+/** Source readers bracket multi-query reads with the owning store revision. */
+export async function getAssessmentStoreRevision() {
+  if (getAssessmentStoreReadiness().mode === "postgres") return getPostgresAssessmentRevision();
+  getAssessmentStore(); // Preserve the configured adapter's availability check.
+  await ensureLoaded();
+  return state.revision;
+}
+
 /** Serialize only the final send against saves, so the emailed version is exact.
  * A failed send changes nothing. No editor is locked merely by signing.
  */
@@ -1901,7 +1909,7 @@ async function syncLocalReferralWorkflow(
   if (!referral) throw new Error("The assessment referral no longer exists.");
   if (referral.admissionDecision || ["approved_for_placement", "accepted", "admitted", "declined", "closed"].includes(referral.workflowStatus ?? "")) return;
   const { patchReferral } = await import("@/lib/pipeline/referral-store");
-  const workflowStatus = getReferralWorkflowStatusAfterAssessment(assessment, action);
+  const workflowStatus = getReferralWorkflowStatusAfterAssessment(assessment, action, referral.assessmentRecommendation?.assessmentId);
   if (referral.workflowStatus === workflowStatus) return;
   const result = await patchReferral(
     referral.id,
@@ -1922,7 +1930,14 @@ async function syncPostgresReferralWorkflow(
   actor: AssessmentActor,
   action: AssessmentAuditAction,
 ) {
-  const workflowStatus = getReferralWorkflowStatusAfterAssessment(assessment, action);
+  // Assessment mutations and recommendation saves hold the assessment row lock.
+  // Read the recommendation inside that transaction before updating its projection.
+  const recommendations = await tx<{ assessment_id: string }[]>`
+    select assessment_id from pipeline.assessment_recommendations
+    where referral_id = ${assessment.referral_id}
+    order by recommended_at desc, recommendation_id desc limit 1
+  `;
+  const workflowStatus = getReferralWorkflowStatusAfterAssessment(assessment, action, recommendations[0]?.assessment_id);
   const rows = await tx<{ version: number; workflow_status: string }[]>`
     update pipeline.referrals
     set workflow_status = ${workflowStatus},
